@@ -9,6 +9,12 @@ A resume/CV builder with a live A4 preview and AI assistance powered by the
   projects, and skills with add/remove entries.
 - **Live A4 preview** — zoomable, print-accurate preview with two templates
   (Modern, Classic) and a customizable accent color.
+- **Scholarship search & application files** — search 4 open scholarship
+  portals (OpportunitiesForAfricans, AfterSchoolAfrica, OpportunitiesCorners,
+  ScholarshipsCorner) with deadlines and funding status extracted
+  automatically, or paste any scholarship you found. The agent prepares a full
+  application file per scholarship: an academic CV (education-first), a
+  motivation letter, a required-documents checklist, and a fit score.
 - **AI generate from notes** — paste rough career notes and Mistral drafts a
   full structured resume.
 - **AI tailor to a job** — paste a job description and AI rewrites emphasis
@@ -77,6 +83,7 @@ src/
   app/
     api/ai/route.ts    # Mistral-powered actions: summary, bullets, tailor, application, generate
     api/jobs/route.ts  # job search aggregation (5 open boards, no keys)
+    api/scholarships/route.ts # scholarship search (4 open portals, no keys)
     api/agent/route.ts # agentic pipeline: tailored resume + cover letter + match per job
     api/watch/route.ts # auto-pilot cycle: search → free pre-filter → AI on top matches
     page.tsx           # tabs (builder / jobs / applications), autopilot loop, autosave, PDF export
@@ -84,11 +91,13 @@ src/
     Editor.tsx         # structured resume editor with AI buttons
     Preview.tsx        # A4 live preview (modern + classic templates)
     JobSearch.tsx      # job search + paste-a-job form
+    ScholarshipSearch.tsx # scholarship search + paste-a-scholarship form
     Autopilot.tsx      # agent controls (query, interval, threshold, budget) + live log
     Applications.tsx   # application package tracker
     ui.tsx             # small form primitives
   lib/
     jobs.ts            # job board fetchers + normalization + dedupe
+    scholarships.ts    # scholarship portal fetchers + deadline/funding extraction
     matcher.ts         # free heuristic pre-filter (zero AI cost)
     agent.ts           # application package builder
     mistral.ts         # shared Mistral client + prompts

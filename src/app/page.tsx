@@ -5,6 +5,7 @@ import Applications from "@/components/Applications";
 import Autopilot from "@/components/Autopilot";
 import Editor from "@/components/Editor";
 import JobSearch from "@/components/JobSearch";
+import ScholarshipSearch from "@/components/ScholarshipSearch";
 import Preview from "@/components/Preview";
 import { Button, Modal, TextArea } from "@/components/ui";
 import { DEFAULT_PREFERENCES, type Preferences } from "@/lib/matcher";
@@ -12,8 +13,10 @@ import { EMPTY_RESUME, SAMPLE_RESUME } from "@/lib/sample";
 import type {
   AiRequestBody,
   Application,
+  ApplicationKind,
   Job,
   Resume,
+  Scholarship,
   TemplateId,
   WatchResponse,
 } from "@/lib/types";
@@ -25,7 +28,7 @@ const SEEN_KEY = "resume-ai-builder:seen:v1";
 const MAX_SEEN = 2000;
 const MAX_LOG = 30;
 
-type View = "builder" | "jobs" | "applications";
+type View = "builder" | "jobs" | "scholarships" | "applications";
 
 export default function Home() {
   const [resume, setResume] = useState<Resume>(SAMPLE_RESUME);
@@ -202,14 +205,23 @@ export default function Home() {
     return () => clearInterval(id);
   }, [autopilotRunning, prefs.intervalMinutes]);
 
-  async function runAgent(jobs: Job[]) {
+  async function runAgent(
+    items: Job[] | Scholarship[],
+    kind: ApplicationKind = "job"
+  ) {
     setAiBusy("agent");
     setAiError(null);
     try {
       const res = await fetch("/api/agent", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ resume, jobs }),
+        body: JSON.stringify({
+          resume,
+          jobs: kind === "job" ? (items as Job[]) : [],
+          scholarships:
+            kind === "scholarship" ? (items as Scholarship[]) : [],
+          kind,
+        }),
       });
       const data = (await res.json()) as {
         applications?: Application[];
@@ -246,7 +258,8 @@ export default function Home() {
 
   const tabs: { id: View; label: string; badge?: number }[] = [
     { id: "builder", label: "Builder" },
-    { id: "jobs", label: "Job search" },
+    { id: "jobs", label: "Jobs" },
+    { id: "scholarships", label: "Scholarships" },
     { id: "applications", label: "Applications", badge: applications.length },
   ];
 
@@ -389,7 +402,17 @@ export default function Home() {
               }}
               onRunOnce={() => cycleRef.current()}
             />
-            <JobSearch busy={aiDisabled} onRun={runAgent} />
+            <JobSearch busy={aiDisabled} onRun={(jobs) => runAgent(jobs, "job")} />
+          </div>
+        )}
+        {view === "scholarships" && (
+          <div className="mx-auto max-w-3xl">
+            <ScholarshipSearch
+              busy={aiDisabled}
+              onRun={(scholarships) =>
+                runAgent(scholarships, "scholarship")
+              }
+            />
           </div>
         )}
         {view === "applications" && (

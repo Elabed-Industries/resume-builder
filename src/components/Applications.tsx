@@ -53,11 +53,19 @@ export default function Applications({
           className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm"
         >
           <div className="flex flex-wrap items-center gap-2">
-            <p className="font-semibold text-slate-900">{app.title}</p>
+            <p className="font-semibold text-slate-900">
+              {app.kind === "scholarship" ? "🎓 " : "💼 "}
+              {app.title}
+            </p>
             <span className="text-sm text-slate-500">
               {app.company}
               {app.source ? ` · via ${app.source}` : ""}
             </span>
+            {app.deadline && (
+              <span className="rounded-full bg-red-100 px-2.5 py-0.5 text-xs font-semibold text-red-600">
+                ⏰ {app.deadline}
+              </span>
+            )}
             <MatchBadge score={app.matchScore} />
             <span className="ml-auto text-xs text-slate-400">
               {new Date(app.createdAt).toLocaleString()}
@@ -111,7 +119,9 @@ export default function Applications({
             <section>
               <div className="mb-1.5 flex items-center justify-between">
                 <h3 className="text-sm font-bold uppercase tracking-wide text-slate-800">
-                  Cover letter
+                  {openApp.kind === "scholarship"
+                    ? "Motivation letter"
+                    : "Cover letter"}
                 </h3>
                 <Button
                   onClick={() =>
@@ -125,9 +135,24 @@ export default function Applications({
                 {openApp.coverLetter}
               </div>
             </section>
+            {openApp.documents && openApp.documents.length > 0 && (
+              <section>
+                <h3 className="mb-1.5 text-sm font-bold uppercase tracking-wide text-slate-800">
+                  Required documents checklist
+                </h3>
+                <ul className="space-y-1 rounded-lg bg-slate-50 p-3 text-sm text-slate-700">
+                  {openApp.documents.map((doc) => (
+                    <li key={doc} className="flex items-center gap-2">
+                      <input type="checkbox" className="h-4 w-4 accent-violet-600" />
+                      {doc}
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
             <section>
               <h3 className="mb-1.5 text-sm font-bold uppercase tracking-wide text-slate-800">
-                Tailored resume preview
+                Tailored {openApp.kind === "scholarship" ? "academic CV" : "resume"} preview
               </h3>
               <div className="resume-sheet-wrap max-h-[60vh] overflow-y-auto rounded-lg border border-slate-200">
                 <Preview resume={openApp.resume} />

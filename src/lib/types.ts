@@ -64,17 +64,34 @@ export interface Job {
   tags: string[];
 }
 
+export interface Scholarship {
+  id: string;
+  source: string;
+  title: string;
+  provider: string;
+  deadline: string;
+  funding: string;
+  url: string;
+  description: string;
+  postedAt: string;
+}
+
+export type ApplicationKind = "job" | "scholarship";
+
 export interface Application {
   id: string;
+  kind: ApplicationKind;
   jobId: string;
   title: string;
   company: string;
   url: string;
   source: string;
+  deadline?: string;
   matchScore: number | null;
   keywords: string[];
   resume: Resume;
   coverLetter: string;
+  documents?: string[];
   createdAt: string;
   failed?: boolean;
 }
@@ -93,6 +110,8 @@ export interface AiRequestBody {
 export interface AgentRequestBody {
   resume: Resume;
   jobs: Job[];
+  kind?: ApplicationKind;
+  scholarships?: Scholarship[];
 }
 
 export interface WatchResponse {
