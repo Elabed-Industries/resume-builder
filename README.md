@@ -15,9 +15,24 @@ A resume/CV builder with a live A4 preview and AI assistance powered by the
   and wording to match it (without inventing facts).
 - **AI summary & bullet improvement** — one-click drafting for the summary and
   achievement bullets.
+- **Job search** — aggregated from open job boards (Remotive, Arbeitnow) with
+  no API keys required; or paste any posting you found elsewhere (including
+  LinkedIn) into the "Paste a job" form.
+- **Agentic application packages** — select up to 5 jobs and the agent
+  generates, for each one: a tailored resume, a cover letter, a match score,
+  and the keywords worth emphasizing. Everything is saved in an applications
+  tracker with a link to the original posting for one-click human submission.
+  It prepares applications; it never submits anything on your behalf.
 - **PDF export** — uses the browser print dialog (`Download PDF` button) with
   dedicated print styles; no server dependency.
-- **Autosave** — the resume is stored in `localStorage` in your browser.
+- **Autosave** — the resume and application packages are stored in
+  `localStorage` in your browser.
+
+> **Why no LinkedIn auto-apply?** LinkedIn's job APIs are partner-restricted
+> and automating applications through a member account violates their User
+> Agreement (it risks account suspension). Instead, copy any LinkedIn job
+> posting into "Paste a job" — the agent prepares the full application
+> package and you submit it yourself in one click.
 
 ## Getting started
 
@@ -53,13 +68,18 @@ only the AI buttons return an error.
 ```
 src/
   app/
-    api/ai/route.ts    # Mistral-powered actions: summary, bullets, tailor, generate
-    page.tsx           # builder page: state, autosave, modals, PDF export
+    api/ai/route.ts    # Mistral-powered actions: summary, bullets, tailor, application, generate
+    api/jobs/route.ts  # job search aggregation (Remotive + Arbeitnow, no keys)
+    api/agent/route.ts # agentic pipeline: tailored resume + cover letter + match per job
+    page.tsx           # tabs (builder / jobs / applications), state, autosave, PDF export
   components/
     Editor.tsx         # structured resume editor with AI buttons
     Preview.tsx        # A4 live preview (modern + classic templates)
+    JobSearch.tsx      # job search + paste-a-job form
+    Applications.tsx   # application package tracker
     ui.tsx             # small form primitives
   lib/
-    types.ts           # resume data model
+    mistral.ts         # shared Mistral client + prompts
+    types.ts           # resume, job, and application data models
     sample.ts          # sample data + helpers
 ```

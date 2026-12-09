@@ -50,7 +50,34 @@ export interface Resume {
   accent: string;
 }
 
-export type AiAction = "summary" | "bullets" | "tailor" | "generate";
+export type AiAction = "summary" | "bullets" | "tailor" | "generate" | "application";
+
+export interface Job {
+  id: string;
+  source: string;
+  title: string;
+  company: string;
+  location: string;
+  url: string;
+  description: string;
+  postedAt: string;
+  tags: string[];
+}
+
+export interface Application {
+  id: string;
+  jobId: string;
+  title: string;
+  company: string;
+  url: string;
+  source: string;
+  matchScore: number | null;
+  keywords: string[];
+  resume: Resume;
+  coverLetter: string;
+  createdAt: string;
+  failed?: boolean;
+}
 
 export interface AiRequestBody {
   action: AiAction;
@@ -60,8 +87,10 @@ export interface AiRequestBody {
   bullets?: string[];
   role?: string;
   company?: string;
+  job?: { title: string; company: string; description: string; url: string };
 }
 
-export interface AiError {
-  error: string;
+export interface AgentRequestBody {
+  resume: Resume;
+  jobs: Job[];
 }

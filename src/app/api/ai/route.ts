@@ -1,128 +1,19 @@
 import { NextResponse } from "next/server";
+import {
+  callMistral,
+  MissingApiKeyError,
+  parseJsonObject,
+  RESUME_JSON_SHAPE,
+  resumeDigest,
+  resumeKeys,
+  tailorResume,
+} from "@/lib/mistral";
 import type { AiRequestBody, Resume } from "@/lib/types";
 
-const MISTRAL_API_URL = "https://api.mistral.ai/v1/chat/completions";
-const DEFAULT_MODEL = "mistral-small-latest";
-
-interface MistralChoice {
-  message?: { content?: string };
-}
-
-interface MistralResponse {
-  choices?: MistralChoice[];
-}
-
-function systemPrompt(): string {
-  return [
-    "You are an expert resume writer and career coach.",
-    "You write concise, factual, achievement-oriented resume content.",
-    "Never invent employers, dates, degrees, or credentials the user did not provide.",
-    "Follow the requested output format exactly, with no markdown fences.",
-  ].join(" ");
-}
-
-async function callMistral(
-  userContent: string,
-  json: boolean
-): Promise<string> {
-  const apiKey = process.env.MISTRAL_API_KEY;
-  if (!apiKey) {
-    throw new Error(
-      "MISTRAL_API_KEY is not configured. Add it to .env.local (see README)."
-    );
-  }
-  const model = process.env.MISTRAL_MODEL || DEFAULT_MODEL;
-  const res = await fetch(MISTRAL_API_URL, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${apiKey}`,
-    },
-    body: JSON.stringify({
-      model,
-      temperature: 0.4,
-      messages: [
-        { role: "system", content: systemPrompt() },
-        { role: "user", content: userContent },
-      ],
-      ...(json ? { response_format: { type: "json_object" } } : {}),
-    }),
-  });
-  if (!res.ok) {
-    const detail = await res.text();
-    throw new Error(`Mistral API error (${res.status}): ${detail.slice(0, 300)}`);
-  }
-  const data = (await res.json()) as MistralResponse;
-  const content = data.choices?.[0]?.message?.content;
-  if (!content) {
-    throw new Error("Mistral API returned an empty response.");
-  }
-  return content;
-}
-
-function parseJsonObject<T>(raw: string): T {
-  let text = raw.trim();
-  const fenced = text.match(/```(?:json)?\s*([\s\S]*?)\s*```/);
-  if (fenced) text = fenced[1];
-  const start = text.indexOf("{");
-  const end = text.lastIndexOf("}");
-  if (start >= 0 && end > start) text = text.slice(start, end + 1);
-  const parsed = JSON.parse(text) as T;
-  return parsed;
-}
-
-function resumeDigest(resume: Resume | undefined): string {
-  if (!resume) return "(no resume data provided)";
-  const parts: string[] = [];
-  if (resume.personal.fullName || resume.personal.title) {
-    parts.push(
-      `Name: ${resume.personal.fullName || "unknown"} — Target title: ${
-        resume.personal.title || "unknown"
-      }`
-    );
-  }
-  for (const xp of resume.experience) {
-    parts.push(
-      [
-        `${xp.role} at ${xp.company} (${xp.startDate}–${xp.endDate || "present"})`,
-        ...xp.bullets.filter(Boolean).map((b) => `  - ${b}`),
-      ].join("\n")
-    );
-  }
-  for (const ed of resume.education) {
-    parts.push(`${ed.degree}, ${ed.school} (${ed.startDate}–${ed.endDate})`);
-  }
-  for (const p of resume.projects) {
-    parts.push(
-      `Project: ${p.name}${p.tech ? ` [${p.tech}]` : ""} — ${p.description}`
-    );
-  }
-  if (resume.skills.length) parts.push(`Skills: ${resume.skills.join(", ")}`);
-  if (resume.summary) parts.push(`Current summary: ${resume.summary}`);
-  return parts.join("\n\n") || "(resume is empty)";
-}
-
-const RESUME_JSON_SHAPE = `{
-  "personal": { "fullName": "", "title": "", "email": "", "phone": "", "location": "", "website": "", "linkedin": "", "github": "" },
-  "summary": "2-3 sentence professional summary",
-  "experience": [ { "company": "", "role": "", "location": "", "startDate": "YYYY-MM", "endDate": "YYYY-MM or empty for current", "bullets": ["achievement bullet", "..."] } ],
-  "education": [ { "school": "", "degree": "", "location": "", "startDate": "YYYY-MM", "endDate": "YYYY-MM", "details": "" } ],
-  "projects": [ { "name": "", "description": "", "link": "", "tech": "" } ],
-  "skills": ["skill", "..."]
-}`;
-
-function resumeKeys(resume: Resume): Resume {
-  const id = () => Math.random().toString(36).slice(2, 10);
-  return {
-    ...resume,
-    experience: (resume.experience ?? []).map((xp) => ({
-      ...xp,
-      id: id(),
-      bullets: (xp.bullets ?? []).filter(Boolean),
-    })),
-    education: (resume.education ?? []).map((ed) => ({ ...ed, id: id() })),
-    projects: (resume.projects ?? []).map((p) => ({ ...p, id: id() })),
-  };
+function errorResponse(err: unknown) {
+  const message = err instanceof Error ? err.message : "AI request failed.";
+  const status = err instanceof MissingApiKeyError ? 501 : 502;
+  return NextResponse.json({ error: message }, { status });
 }
 
 export async function POST(request: Request) {
@@ -158,7 +49,7 @@ export async function POST(request: Request) {
         [
           `Rewrite the following resume bullet points for the role of ${
             body.role || "the position described"
-          }${body.company ? ` at ${body.company}` : ""}.`,
+          }${body.company ? ` at ${body.company}` : ""}`,
           `Rules: strong action verbs, concrete achievements, keep facts intact, do not add invented metrics, at most 2 sentences each.`,
           `Current bullets:`,
           ...bullets.map((b) => `- ${b}`),
@@ -185,22 +76,56 @@ export async function POST(request: Request) {
           { status: 400 }
         );
       }
+      const tailored = await tailorResume(
+        body.resume as Resume,
+        body.jobDescription
+      );
+      return NextResponse.json({ resume: tailored });
+    }
+
+    if (body.action === "application") {
+      const job = body.job;
+      if (!job?.title?.trim() || !job.description?.trim()) {
+        return NextResponse.json(
+          { error: "Job title and description are required." },
+          { status: 400 }
+        );
+      }
       const content = await callMistral(
         [
-          `Tailor this resume toward the job description below.`,
-          `Rules: keep every fact true to the original resume, reorder and rephrase emphasis, incorporate relevant keywords, keep dates in "YYYY-MM" format.`,
-          `Resume:`,
+          `The candidate wants to apply to the job below. Evaluate fit and draft their application package.`,
+          `Candidate resume:`,
           resumeDigest(body.resume),
-          `Job description:`,
-          body.jobDescription,
-          `Respond with JSON exactly in this shape (no extra keys, empty strings when unknown, omit nothing):`,
-          RESUME_JSON_SHAPE,
+          `Job:`,
+          `Title: ${job.title}`,
+          `Company: ${job.company || "unknown"}`,
+          `Description (may be truncated):`,
+          job.description.slice(0, 6000),
+          `Rules for the cover letter: 3-4 short paragraphs, plain text only, no letterhead, no addresses, no date, no placeholder brackets. Highlight the strongest matching experience from the resume, keep every claim true to the resume, end with a call to action.`,
+          `Rules for keywords: list up to 8 important skills or requirements from the job description the resume should emphasize.`,
+          `matchScore: integer 0-100 estimating how well the resume matches the job, based only on provided facts.`,
+          `Respond with JSON exactly:`,
+          `{ "coverLetter": "...", "matchScore": 0, "keywords": ["...", "..."] }`,
         ].join("\n\n"),
         true
       );
-      const parsed = parseJsonObject<Resume>(content);
+      const parsed = parseJsonObject<{
+        coverLetter?: string;
+        matchScore?: number;
+        keywords?: string[];
+      }>(content);
+      if (!parsed.coverLetter) {
+        throw new Error("AI response was missing a cover letter.");
+      }
       return NextResponse.json({
-        resume: resumeKeys(parsed),
+        coverLetter: parsed.coverLetter.trim(),
+        matchScore:
+          typeof parsed.matchScore === "number"
+            ? Math.max(0, Math.min(100, Math.round(parsed.matchScore)))
+            : null,
+        keywords: Array.isArray(parsed.keywords)
+          ? parsed.keywords.slice(0, 8)
+          : [],
       });
     }
 
@@ -230,8 +155,6 @@ export async function POST(request: Request) {
 
     return NextResponse.json({ error: "Unknown action." }, { status: 400 });
   } catch (err) {
-    const message = err instanceof Error ? err.message : "AI request failed.";
-    const status = message.includes("MISTRAL_API_KEY") ? 501 : 502;
-    return NextResponse.json({ error: message }, { status });
+    return errorResponse(err);
   }
 }

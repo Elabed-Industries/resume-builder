@@ -1,13 +1,24 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import Applications from "@/components/Applications";
 import Editor from "@/components/Editor";
+import JobSearch from "@/components/JobSearch";
 import Preview from "@/components/Preview";
 import { Button, Modal, TextArea } from "@/components/ui";
 import { EMPTY_RESUME, SAMPLE_RESUME } from "@/lib/sample";
-import type { AiRequestBody, Resume, TemplateId } from "@/lib/types";
+import type {
+  AiRequestBody,
+  Application,
+  Job,
+  Resume,
+  TemplateId,
+} from "@/lib/types";
 
 const STORAGE_KEY = "resume-ai-builder:v1";
+const APPLICATIONS_KEY = "resume-ai-builder:applications:v1";
+
+type View = "builder" | "jobs" | "applications";
 
 export default function Home() {
   const [resume, setResume] = useState<Resume>(SAMPLE_RESUME);
@@ -18,6 +29,8 @@ export default function Home() {
   const [notes, setNotes] = useState("");
   const [jobDescription, setJobDescription] = useState("");
   const [zoom, setZoom] = useState(0.7);
+  const [view, setView] = useState<View>("builder");
+  const [applications, setApplications] = useState<Application[]>([]);
 
   useEffect(() => {
     try {
@@ -25,6 +38,10 @@ export default function Home() {
       if (saved) {
         // eslint-disable-next-line react-hooks/set-state-in-effect -- localStorage is browser-only, so it cannot be read during render
         setResume(JSON.parse(saved) as Resume);
+      }
+      const savedApps = localStorage.getItem(APPLICATIONS_KEY);
+      if (savedApps) {
+        setApplications(JSON.parse(savedApps) as Application[]);
       }
     } catch {
       // ignore malformed saved data
@@ -36,6 +53,11 @@ export default function Home() {
     if (!hydrated) return;
     localStorage.setItem(STORAGE_KEY, JSON.stringify(resume));
   }, [resume, hydrated]);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    localStorage.setItem(APPLICATIONS_KEY, JSON.stringify(applications));
+  }, [applications, hydrated]);
 
   const update = useCallback((updater: (draft: Resume) => Resume) => {
     setResume((current) => updater(current));
@@ -94,7 +116,53 @@ export default function Home() {
     }
   }
 
+  async function runAgent(jobs: Job[]) {
+    setAiBusy("agent");
+    setAiError(null);
+    try {
+      const res = await fetch("/api/agent", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ resume, jobs }),
+      });
+      const data = (await res.json()) as {
+        applications?: Application[];
+        errors?: { title: string; error: string }[];
+        error?: string;
+      };
+      if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+      if (data.applications?.length) {
+        setApplications((prev) => [...data.applications!, ...prev]);
+        setView("applications");
+      }
+      if (data.errors?.length) {
+        setAiError(
+          `Some jobs failed: ${data.errors.map((e) => `${e.title} (${e.error})`).join("; ")}`
+        );
+      }
+    } catch (err) {
+      setAiError(err instanceof Error ? err.message : "Agent run failed.");
+    } finally {
+      setAiBusy(null);
+    }
+  }
+
+  function loadIntoBuilder(app: Application) {
+    setResume({
+      ...app.resume,
+      template: resume.template,
+      accent: resume.accent,
+    });
+    setView("builder");
+  }
+
   const aiDisabled = aiBusy !== null;
+
+  const tabs: { id: View; label: string; badge?: number }[] = [
+    { id: "builder", label: "Builder" },
+    { id: "jobs", label: "Job search" },
+    { id: "applications", label: "Applications", badge: applications.length },
+  ];
 
   return (
     <div className="min-h-screen bg-slate-100">
@@ -103,66 +171,104 @@ export default function Home() {
           <h1 className="mr-2 text-base font-bold text-slate-900">
             Resume<span className="text-blue-600">AI</span> Builder
           </h1>
-          <Button
-            variant="primary"
-            onClick={() => setModal("notes")}
-            disabled={aiDisabled}
-            title="Describe your background in rough notes and let AI draft a full resume"
-          >
-            {aiBusy === "generate" ? <Spinner /> : "✨"} Generate from notes
-          </Button>
-          <Button
-            variant="primary"
-            onClick={() => setModal("tailor")}
-            disabled={aiDisabled}
-            title="Paste a job description and let AI tailor your resume to it"
-          >
-            {aiBusy === "tailor" ? <Spinner /> : "🎯"} Tailor to job
-          </Button>
-          <div className="mx-1 hidden h-6 w-px bg-slate-200 sm:block" />
-          <label className="flex items-center gap-1.5 text-sm text-slate-600">
-            Template
-            <select
-              value={resume.template}
-              onChange={(e) =>
-                update((draft) => ({
-                  ...draft,
-                  template: e.target.value as TemplateId,
-                }))
-              }
-              className="rounded-md border border-slate-300 bg-white px-2 py-1.5 text-sm"
-            >
-              <option value="modern">Modern</option>
-              <option value="classic">Classic</option>
-            </select>
-          </label>
-          <label className="flex items-center gap-1.5 text-sm text-slate-600">
-            Accent
-            <input
-              type="color"
-              value={resume.accent}
-              onChange={(e) =>
-                update((draft) => ({ ...draft, accent: e.target.value }))
-              }
-              className="h-8 w-9 cursor-pointer rounded border border-slate-300 bg-white p-0.5"
-            />
-          </label>
-          <div className="ml-auto flex items-center gap-2">
-            <Button onClick={() => setResume(SAMPLE_RESUME)}>Sample</Button>
-            <Button
-              variant="danger"
-              onClick={() => {
-                if (confirm("Clear the resume and start from scratch?")) {
-                  setResume({ ...EMPTY_RESUME, template: resume.template, accent: resume.accent });
-                }
-              }}
-            >
-              Clear
-            </Button>
-            <Button variant="primary" onClick={() => window.print()}>
-              ⬇ Download PDF
-            </Button>
-          </div>
+          <nav className="flex rounded-lg bg-slate-100 p-0.5">
+            {tabs.map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setView(tab.id)}
+                className={`rounded-md px-3 py-1.5 text-sm font-medium transition ${
+                  view === tab.id
+                    ? "bg-white text-slate-900 shadow-sm"
+                    : "text-slate-500 hover:text-slate-700"
+                }`}
+              >
+                {tab.label}
+                {tab.badge ? (
+                  <span className="ml-1.5 rounded-full bg-blue-600 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                    {tab.badge}
+                  </span>
+                ) : null}
+              </button>
+            ))}
+          </nav>
+          {view === "builder" && (
+            <>
+              <Button
+                variant="primary"
+                onClick={() => setModal("notes")}
+                disabled={aiDisabled}
+                title="Describe your background in rough notes and let AI draft a full resume"
+              >
+                {aiBusy === "generate" ? <Spinner /> : "✨"} Generate from notes
+              </Button>
+              <Button
+                variant="primary"
+                onClick={() => setModal("tailor")}
+                disabled={aiDisabled}
+                title="Paste a job description and let AI tailor your resume to it"
+              >
+                {aiBusy === "tailor" ? <Spinner /> : "🎯"} Tailor to job
+              </Button>
+            </>
+          )}
+          {view === "builder" && (
+            <>
+              <div className="mx-1 hidden h-6 w-px bg-slate-200 sm:block" />
+              <label className="flex items-center gap-1.5 text-sm text-slate-600">
+                Template
+                <select
+                  value={resume.template}
+                  onChange={(e) =>
+                    update((draft) => ({
+                      ...draft,
+                      template: e.target.value as TemplateId,
+                    }))
+                  }
+                  className="rounded-md border border-slate-300 bg-white px-2 py-1.5 text-sm"
+                >
+                  <option value="modern">Modern</option>
+                  <option value="classic">Classic</option>
+                </select>
+              </label>
+              <label className="flex items-center gap-1.5 text-sm text-slate-600">
+                Accent
+                <input
+                  type="color"
+                  value={resume.accent}
+                  onChange={(e) =>
+                    update((draft) => ({ ...draft, accent: e.target.value }))
+                  }
+                  className="h-8 w-9 cursor-pointer rounded border border-slate-300 bg-white p-0.5"
+                />
+              </label>
+              <div className="ml-auto flex items-center gap-2">
+                <Button onClick={() => setResume(SAMPLE_RESUME)}>Sample</Button>
+                <Button
+                  variant="danger"
+                  onClick={() => {
+                    if (confirm("Clear the resume and start from scratch?")) {
+                      setResume({
+                        ...EMPTY_RESUME,
+                        template: resume.template,
+                        accent: resume.accent,
+                      });
+                    }
+                  }}
+                >
+                  Clear
+                </Button>
+                <Button variant="primary" onClick={() => window.print()}>
+                  ⬇ Download PDF
+                </Button>
+              </div>
+            </>
+          )}
+          {view === "jobs" && aiBusy === "agent" && (
+            <span className="ml-auto inline-flex items-center gap-2 text-sm font-medium text-blue-600">
+              <Spinner /> Agent is generating application packages…
+            </span>
+          )}
         </div>
         {aiError && (
           <div className="border-t border-red-100 bg-red-50 px-4 py-2 text-center text-sm text-red-700">
@@ -177,37 +283,56 @@ export default function Home() {
         )}
       </header>
 
-      <main className="mx-auto flex max-w-7xl items-start gap-6 px-4 py-6">
-        <div className="no-print w-full min-w-0 shrink-0 lg:w-[440px] xl:w-[520px]">
-          <Editor resume={resume} update={update} callAi={callAi} />
-          <p className="mt-6 text-center text-xs text-slate-400">
-            Your resume is saved automatically in this browser.
-          </p>
-        </div>
-
-        <div className="sticky top-16 hidden flex-1 lg:block">
-          <div className="no-print mb-2 flex items-center justify-between text-sm text-slate-500">
-            <span>Live preview (A4)</span>
-            <label className="flex items-center gap-2">
-              Zoom
-              <input
-                type="range"
-                min={0.4}
-                max={1}
-                step={0.05}
-                value={zoom}
-                onChange={(e) => setZoom(Number(e.target.value))}
-              />
-              <span className="w-10 tabular-nums">{Math.round(zoom * 100)}%</span>
-            </label>
+      <main className="mx-auto max-w-7xl px-4 py-6">
+        {view === "jobs" && (
+          <div className="mx-auto max-w-3xl">
+            <JobSearch busy={aiDisabled} onRun={runAgent} />
           </div>
-          <div
-            className="resume-sheet-wrap origin-top overflow-hidden rounded-lg"
-            style={{ ["--preview-zoom" as string]: zoom }}
-          >
-            <Preview resume={resume} />
+        )}
+        {view === "applications" && (
+          <div className="mx-auto max-w-3xl">
+            <Applications
+              applications={applications}
+              onDelete={(id) =>
+                setApplications((prev) => prev.filter((a) => a.id !== id))
+              }
+              onLoadIntoBuilder={loadIntoBuilder}
+            />
           </div>
-        </div>
+        )}
+        {view === "builder" && (
+          <div className="flex items-start gap-6">
+            <div className="no-print w-full min-w-0 shrink-0 lg:w-[440px] xl:w-[520px]">
+              <Editor resume={resume} update={update} callAi={callAi} />
+              <p className="mt-6 text-center text-xs text-slate-400">
+                Your resume is saved automatically in this browser.
+              </p>
+            </div>
+            <div className="sticky top-16 hidden flex-1 lg:block">
+              <div className="no-print mb-2 flex items-center justify-between text-sm text-slate-500">
+                <span>Live preview (A4)</span>
+                <label className="flex items-center gap-2">
+                  Zoom
+                  <input
+                    type="range"
+                    min={0.4}
+                    max={1}
+                    step={0.05}
+                    value={zoom}
+                    onChange={(e) => setZoom(Number(e.target.value))}
+                  />
+                  <span className="w-10 tabular-nums">{Math.round(zoom * 100)}%</span>
+                </label>
+              </div>
+              <div
+                className="resume-sheet-wrap origin-top overflow-hidden rounded-lg"
+                style={{ ["--preview-zoom" as string]: zoom }}
+              >
+                <Preview resume={resume} />
+              </div>
+            </div>
+          </div>
+        )}
       </main>
 
       {modal === "notes" && (
