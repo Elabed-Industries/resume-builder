@@ -25,6 +25,17 @@ A resume/CV builder with a live A4 preview and AI assistance powered by the
   RemoteOK, Jobicy, Himalayas) with no API keys required; or paste any
   posting you found elsewhere (including LinkedIn) into the "Paste a job"
   form.
+- **Internships filter** — filter search results by Jobs / Internships in the
+  job search tab.
+- **Employer portal** (`/employer`) — companies register, log in, and publish
+  jobs and internships. Postings appear instantly in candidate searches and
+  in the matching agent's pre-filter (source: "Employer"). Sessions use an
+  HMAC-signed httpOnly cookie; passwords are scrypt-hashed. Data is stored in
+  a local JSON file (`data/`, gitignored) — swap for a real database before
+  hosting on serverless platforms.
+- **Notifications** — when the auto-pilot agent generates new application
+  packages, users get browser push notifications (permission is requested
+  when the agent starts) plus the live agent log and Applications badge.
 - **Auto-pilot agent** — start it once and it re-searches every 5–60 minutes:
   a free keyword-based matcher pre-scores every posting against the user's
   skills and target title, and only the top matches above your threshold get
@@ -46,6 +57,14 @@ A resume/CV builder with a live A4 preview and AI assistance powered by the
 > Agreement (it risks account suspension). Instead, copy any LinkedIn job
 > posting into "Paste a job" — the agent prepares the full application
 > package and you submit it yourself in one click.
+
+## Environment variables (full list)
+
+```
+MISTRAL_API_KEY=…        # required for AI features
+MISTRAL_MODEL=…          # optional, default mistral-small-latest
+AUTH_SECRET=…            # optional, secret for employer session cookies — set a strong value in production
+```
 
 ## Getting started
 
@@ -82,8 +101,11 @@ only the AI buttons return an error.
 src/
   app/
     api/ai/route.ts    # Mistral-powered actions: summary, bullets, tailor, application, generate
-    api/jobs/route.ts  # job search aggregation (5 open boards, no keys)
+    api/auth/…         # employer register / login / logout / me (session cookie)
+    api/employer/postings/… # employer job & internship postings (auth-protected)
+    api/jobs/route.ts  # job search aggregation (5 open boards + employer postings, no keys)
     api/scholarships/route.ts # scholarship search (4 open portals, no keys)
+    employer/page.tsx  # employer portal: login, signup, publish postings
     api/agent/route.ts # agentic pipeline: tailored resume + cover letter + match per job
     api/watch/route.ts # auto-pilot cycle: search → free pre-filter → AI on top matches
     page.tsx           # tabs (builder / jobs / applications), autopilot loop, autosave, PDF export
@@ -96,6 +118,8 @@ src/
     Applications.tsx   # application package tracker
     ui.tsx             # small form primitives
   lib/
+    auth.ts            # password hashing + signed session cookies
+    store.ts           # local JSON data store (employers, postings)
     jobs.ts            # job board fetchers + normalization + dedupe
     scholarships.ts    # scholarship portal fetchers + deadline/funding extraction
     matcher.ts         # free heuristic pre-filter (zero AI cost)

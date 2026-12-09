@@ -1,4 +1,5 @@
 import type { Job } from "./types";
+import { listPostings } from "./store";
 
 interface RemotiveJob {
   id: number;
@@ -230,6 +231,22 @@ export interface JobsFetchResult {
   errors: string[];
 }
 
+async function fetchEmployerPostings(q: string): Promise<Job[]> {
+  const postings = await listPostings();
+  const jobs: Job[] = postings.map((p) => ({
+    id: `employer-${p.id}`,
+    source: p.kind === "internship" ? "Employer · Internship" : "Employer",
+    title: p.title,
+    company: p.company,
+    location: p.location || "",
+    url: "",
+    description: p.description,
+    postedAt: p.createdAt.slice(0, 10),
+    tags: [p.kind, p.location || ""].filter(Boolean).slice(0, 8),
+  }));
+  return jobs.filter((job) => matchesQuery(job, q));
+}
+
 export async function fetchAllJobs(q: string): Promise<JobsFetchResult> {
   const fetchers: [string, () => Promise<Job[]>][] = [
     ["Remotive", () => fetchRemotive(q)],
@@ -237,6 +254,7 @@ export async function fetchAllJobs(q: string): Promise<JobsFetchResult> {
     ["RemoteOK", () => fetchRemoteOk(q)],
     ["Jobicy", () => fetchJobicy(q)],
     ["Himalayas", () => fetchHimalayas(q)],
+    ["Employer postings", () => fetchEmployerPostings(q)],
   ];
 
   const settled = await Promise.allSettled(fetchers.map(([, f]) => f()));
@@ -256,7 +274,7 @@ export async function fetchAllJobs(q: string): Promise<JobsFetchResult> {
   for (const result of settled) {
     if (result.status !== "fulfilled") continue;
     for (const job of result.value) {
-      if (!job.title || !job.url) continue;
+      if (!job.title) continue;
       const dedupe = `${job.title}|${job.company}`.toLowerCase();
       if (seen.has(dedupe)) continue;
       seen.add(dedupe);

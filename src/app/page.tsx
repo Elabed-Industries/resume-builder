@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import Applications from "@/components/Applications";
 import Autopilot from "@/components/Autopilot";
 import Editor from "@/components/Editor";
@@ -184,6 +185,12 @@ export default function Home() {
         for (const app of data.applications) {
           log(`✓ package ready: ${app.title} — ${app.company} (${app.matchScore ?? "?"}% match)`);
         }
+        notifyBrowser(
+          `🤖 ${data.applications.length} new application package${data.applications.length > 1 ? "s" : ""}`,
+          data.applications
+            .map((a) => `${a.title} — ${a.company}`)
+            .join("\n")
+        );
       }
       log(parts.join(" · "));
     } catch (err) {
@@ -342,6 +349,12 @@ export default function Home() {
                 />
               </label>
               <div className="ml-auto flex items-center gap-2">
+                <Link
+                  href="/employer"
+                  className="text-sm font-medium text-slate-500 hover:text-blue-600"
+                >
+                  For employers →
+                </Link>
                 <Button onClick={() => setResume(SAMPLE_RESUME)}>Sample</Button>
                 <Button
                   variant="danger"
@@ -396,6 +409,12 @@ export default function Home() {
                 setAutopilotRunning((r) => !r);
                 if (starting) {
                   log(`auto-pilot started: every ${prefs.intervalMinutes} min, query "${prefs.query || "(all)"}", threshold ${prefs.minScore}%`);
+                  if (
+                    typeof Notification !== "undefined" &&
+                    Notification.permission === "default"
+                  ) {
+                    void Notification.requestPermission();
+                  }
                 } else {
                   log("auto-pilot stopped");
                 }
@@ -522,4 +541,14 @@ function Spinner() {
       className="inline-block h-3.5 w-3.5 animate-spin rounded-full border-2 border-current border-t-transparent"
     />
   );
+}
+
+function notifyBrowser(title: string, body: string) {
+  if (
+    typeof window !== "undefined" &&
+    "Notification" in window &&
+    Notification.permission === "granted"
+  ) {
+    new Notification(title, { body });
+  }
 }

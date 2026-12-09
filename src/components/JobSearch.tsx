@@ -77,6 +77,7 @@ function JobCard({
 
 export default function JobSearch({ busy, onRun }: JobSearchProps) {
   const [query, setQuery] = useState("");
+  const [jobType, setJobType] = useState<"all" | "jobs" | "internships">("all");
   const [jobs, setJobs] = useState<Job[]>([]);
   const [errors, setErrors] = useState<string[]>([]);
   const [searched, setSearched] = useState(false);
@@ -117,7 +118,18 @@ export default function JobSearch({ busy, onRun }: JobSearchProps) {
     });
   }
 
-  const selectedJobs = jobs.filter((j) => selected.has(j.id));
+  const isInternship = (job: Job) =>
+    job.title.toLowerCase().includes("intern") ||
+    job.tags.some((t) => t.toLowerCase().includes("intern"));
+
+  const filteredJobs =
+    jobType === "internships"
+      ? jobs.filter(isInternship)
+      : jobType === "jobs"
+        ? jobs.filter((j) => !isInternship(j))
+        : jobs;
+
+  const selectedJobs = filteredJobs.filter((j) => selected.has(j.id));
 
   function addManualJob() {
     if (!manual.title.trim() || !manual.description.trim()) return;
@@ -147,6 +159,19 @@ export default function JobSearch({ busy, onRun }: JobSearchProps) {
               onChange={setQuery}
               placeholder="e.g. frontend engineer react"
             />
+          </Field>
+          <Field label="Type">
+            <select
+              value={jobType}
+              onChange={(e) =>
+                setJobType(e.target.value as "all" | "jobs" | "internships")
+              }
+              className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-sm"
+            >
+              <option value="all">All</option>
+              <option value="jobs">Jobs</option>
+              <option value="internships">Internships</option>
+            </select>
           </Field>
           <Button
             variant="primary"
@@ -220,14 +245,15 @@ export default function JobSearch({ busy, onRun }: JobSearchProps) {
         </div>
       )}
 
-      {searched && jobs.length === 0 && !searching && (
+      {searched && filteredJobs.length === 0 && !searching && (
         <p className="rounded-lg border border-slate-200 bg-white p-6 text-center text-sm text-slate-500">
-          No jobs found. Try a different search term.
+          No {jobType === "all" ? "" : jobType} found. Try a different search
+          term or type filter.
         </p>
       )}
 
       <div className="space-y-2">
-        {jobs.map((job) => (
+        {filteredJobs.map((job) => (
           <JobCard
             key={job.id}
             job={job}
