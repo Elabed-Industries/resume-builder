@@ -1,11 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Applications from "@/components/Applications";
+import Autopilot from "@/components/Autopilot";
 import Editor from "@/components/Editor";
 import JobSearch from "@/components/JobSearch";
 import Preview from "@/components/Preview";
 import { Button, Modal, TextArea } from "@/components/ui";
+import { DEFAULT_PREFERENCES, type Preferences } from "@/lib/matcher";
 import { EMPTY_RESUME, SAMPLE_RESUME } from "@/lib/sample";
 import type {
   AiRequestBody,
@@ -13,10 +15,15 @@ import type {
   Job,
   Resume,
   TemplateId,
+  WatchResponse,
 } from "@/lib/types";
 
 const STORAGE_KEY = "resume-ai-builder:v1";
 const APPLICATIONS_KEY = "resume-ai-builder:applications:v1";
+const PREFS_KEY = "resume-ai-builder:prefs:v1";
+const SEEN_KEY = "resume-ai-builder:seen:v1";
+const MAX_SEEN = 2000;
+const MAX_LOG = 30;
 
 type View = "builder" | "jobs" | "applications";
 
@@ -31,6 +38,11 @@ export default function Home() {
   const [zoom, setZoom] = useState(0.7);
   const [view, setView] = useState<View>("builder");
   const [applications, setApplications] = useState<Application[]>([]);
+  const [autopilotRunning, setAutopilotRunning] = useState(false);
+  const [prefs, setPrefs] = useState<Preferences>(DEFAULT_PREFERENCES);
+  const [seenIds, setSeenIds] = useState<string[]>([]);
+  const [agentLog, setAgentLog] = useState<string[]>([]);
+  const cycleRef = useRef<() => void>(() => {});
 
   useEffect(() => {
     try {
@@ -42,6 +54,14 @@ export default function Home() {
       const savedApps = localStorage.getItem(APPLICATIONS_KEY);
       if (savedApps) {
         setApplications(JSON.parse(savedApps) as Application[]);
+      }
+      const savedPrefs = localStorage.getItem(PREFS_KEY);
+      if (savedPrefs) {
+        setPrefs({ ...DEFAULT_PREFERENCES, ...(JSON.parse(savedPrefs) as Preferences) });
+      }
+      const savedSeen = localStorage.getItem(SEEN_KEY);
+      if (savedSeen) {
+        setSeenIds(JSON.parse(savedSeen) as string[]);
       }
     } catch {
       // ignore malformed saved data
@@ -58,6 +78,25 @@ export default function Home() {
     if (!hydrated) return;
     localStorage.setItem(APPLICATIONS_KEY, JSON.stringify(applications));
   }, [applications, hydrated]);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
+  }, [prefs, hydrated]);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    localStorage.setItem(SEEN_KEY, JSON.stringify(seenIds.slice(0, MAX_SEEN)));
+  }, [seenIds, hydrated]);
+
+  const log = useCallback((line: string) => {
+    const stamp = new Date().toLocaleTimeString([], {
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+    });
+    setAgentLog((prev) => [`[${stamp}] ${line}`, ...prev].slice(0, MAX_LOG));
+  }, []);
 
   const update = useCallback((updater: (draft: Resume) => Resume) => {
     setResume((current) => updater(current));
@@ -115,6 +154,53 @@ export default function Home() {
       setAiBusy(null);
     }
   }
+
+  const runCycle = useCallback(async () => {
+    setAiError(null);
+    try {
+      const res = await fetch("/api/watch", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ resume, preferences: prefs, seenIds }),
+      });
+      const data = (await res.json()) as WatchResponse & { error?: string };
+      if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+      setSeenIds((prev) =>
+        Array.from(new Set([...(data.seenIds ?? []), ...prev])).slice(0, MAX_SEEN)
+      );
+      const parts = [
+        `checked ${data.checked} jobs`,
+        `${data.fresh} new`,
+        `${data.applications.length} package(s) generated`,
+      ];
+      if (data.sourceErrors.length) {
+        parts.push(`source issues: ${data.sourceErrors.join(", ")}`);
+      }
+      if (data.applications.length) {
+        setApplications((prev) => [...data.applications, ...prev]);
+        for (const app of data.applications) {
+          log(`✓ package ready: ${app.title} — ${app.company} (${app.matchScore ?? "?"}% match)`);
+        }
+      }
+      log(parts.join(" · "));
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Watch cycle failed.";
+      setAiError(message);
+      log(`✗ ${message}`);
+    }
+  }, [resume, prefs, seenIds, log]);
+
+  useEffect(() => {
+    cycleRef.current = () => {
+      void runCycle();
+    };
+  }, [runCycle]);
+
+  useEffect(() => {
+    if (!autopilotRunning) return;
+    const id = setInterval(() => cycleRef.current(), prefs.intervalMinutes * 60_000);
+    return () => clearInterval(id);
+  }, [autopilotRunning, prefs.intervalMinutes]);
 
   async function runAgent(jobs: Job[]) {
     setAiBusy("agent");
@@ -285,7 +371,24 @@ export default function Home() {
 
       <main className="mx-auto max-w-7xl px-4 py-6">
         {view === "jobs" && (
-          <div className="mx-auto max-w-3xl">
+          <div className="mx-auto max-w-3xl space-y-4">
+            <Autopilot
+              running={autopilotRunning}
+              prefs={prefs}
+              log={agentLog}
+              busy={aiDisabled}
+              onPrefsChange={setPrefs}
+              onToggle={() => {
+                const starting = !autopilotRunning;
+                setAutopilotRunning((r) => !r);
+                if (starting) {
+                  log(`auto-pilot started: every ${prefs.intervalMinutes} min, query "${prefs.query || "(all)"}", threshold ${prefs.minScore}%`);
+                } else {
+                  log("auto-pilot stopped");
+                }
+              }}
+              onRunOnce={() => cycleRef.current()}
+            />
             <JobSearch busy={aiDisabled} onRun={runAgent} />
           </div>
         )}

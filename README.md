@@ -15,9 +15,16 @@ A resume/CV builder with a live A4 preview and AI assistance powered by the
   and wording to match it (without inventing facts).
 - **AI summary & bullet improvement** — one-click drafting for the summary and
   achievement bullets.
-- **Job search** — aggregated from open job boards (Remotive, Arbeitnow) with
-  no API keys required; or paste any posting you found elsewhere (including
-  LinkedIn) into the "Paste a job" form.
+- **Job search** — aggregated from 5 open job boards (Remotive, Arbeitnow,
+  RemoteOK, Jobicy, Himalayas) with no API keys required; or paste any
+  posting you found elsewhere (including LinkedIn) into the "Paste a job"
+  form.
+- **Auto-pilot agent** — start it once and it re-searches every 5–60 minutes:
+  a free keyword-based matcher pre-scores every posting against the user's
+  skills and target title, and only the top matches above your threshold get
+  the (paid) AI treatment — a tailored resume, cover letter, match score, and
+  keyword suggestions per job. A live log shows what the agent did in each
+  cycle.
 - **Agentic application packages** — select up to 5 jobs and the agent
   generates, for each one: a tailored resume, a cover letter, a match score,
   and the keywords worth emphasizing. Everything is saved in an applications
@@ -69,17 +76,33 @@ only the AI buttons return an error.
 src/
   app/
     api/ai/route.ts    # Mistral-powered actions: summary, bullets, tailor, application, generate
-    api/jobs/route.ts  # job search aggregation (Remotive + Arbeitnow, no keys)
+    api/jobs/route.ts  # job search aggregation (5 open boards, no keys)
     api/agent/route.ts # agentic pipeline: tailored resume + cover letter + match per job
-    page.tsx           # tabs (builder / jobs / applications), state, autosave, PDF export
+    api/watch/route.ts # auto-pilot cycle: search → free pre-filter → AI on top matches
+    page.tsx           # tabs (builder / jobs / applications), autopilot loop, autosave, PDF export
   components/
     Editor.tsx         # structured resume editor with AI buttons
     Preview.tsx        # A4 live preview (modern + classic templates)
     JobSearch.tsx      # job search + paste-a-job form
+    Autopilot.tsx      # agent controls (query, interval, threshold, budget) + live log
     Applications.tsx   # application package tracker
     ui.tsx             # small form primitives
   lib/
+    jobs.ts            # job board fetchers + normalization + dedupe
+    matcher.ts         # free heuristic pre-filter (zero AI cost)
+    agent.ts           # application package builder
     mistral.ts         # shared Mistral client + prompts
     types.ts           # resume, job, and application data models
     sample.ts          # sample data + helpers
 ```
+
+### How the agent keeps costs down
+
+1. **Free pre-filter** (`lib/matcher.ts`): every posting is scored with plain
+   keyword/skill matching against the user's resume — zero API cost.
+2. **Budget cap**: only the top 1–5 postings above your match threshold are
+   sent to Mistral per cycle.
+3. **Dedupe memory**: already-checked job IDs are remembered, so nothing is
+   ever scored or generated twice.
+4. **Cheap model by default**: `mistral-small-latest` (override with
+   `MISTRAL_MODEL`).

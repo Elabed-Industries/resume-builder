@@ -94,3 +94,12 @@ export interface AgentRequestBody {
   resume: Resume;
   jobs: Job[];
 }
+
+export interface WatchResponse {
+  applications: Application[];
+  errors: { title: string; error: string }[];
+  sourceErrors: string[];
+  seenIds: string[];
+  checked: number;
+  fresh: number;
+}

@@ -1,0 +1,268 @@
+import type { Job } from "./types";
+
+interface RemotiveJob {
+  id: number;
+  url: string;
+  title: string;
+  company_name: string;
+  category: string;
+  publication_date: string;
+  candidate_required_location: string;
+  description: string;
+  tags: string[];
+}
+
+interface RemotiveResponse {
+  jobs?: RemotiveJob[];
+}
+
+interface ArbeitnowJob {
+  slug: string;
+  company_name: string;
+  title: string;
+  description: string;
+  remote: boolean;
+  url: string;
+  tags: string[];
+  job_types: string[];
+  location: string;
+  created_at: number;
+}
+
+interface ArbeitnowResponse {
+  data?: ArbeitnowJob[];
+}
+
+interface RemoteOkJob {
+  id?: number;
+  slug?: string;
+  url?: string;
+  position?: string;
+  company?: string;
+  location?: string;
+  tags?: string[];
+  description?: string;
+  date?: string;
+}
+
+interface JobicyJob {
+  id: number;
+  url: string;
+  jobTitle: string;
+  companyName: string;
+  jobGeo?: string;
+  jobDescription?: string;
+  jobExcerpt?: string;
+  pubDate?: string;
+  jobType?: string[];
+  jobLevel?: string;
+}
+
+interface JobicyResponse {
+  jobs?: JobicyJob[];
+}
+
+interface HimalayasJob {
+  guid?: string;
+  title?: string;
+  companyName?: string;
+  description?: string;
+  excerpt?: string;
+  pubDate?: string | number;
+  applicationLink?: string;
+  locationRestrictions?: string[];
+  categories?: string[];
+}
+
+interface HimalayasResponse {
+  jobs?: HimalayasJob[];
+}
+
+const USER_AGENT = "resume-ai-builder/1.0";
+const TIMEOUT_MS = 15000;
+
+function stripHtml(html: string): string {
+  return html
+    .replace(/<style[\s\S]*?<\/style>/gi, " ")
+    .replace(/<script[\s\S]*?<\/script>/gi, " ")
+    .replace(/<[^>]*>/g, " ")
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&nbsp;/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function truncate(text: string, max = 6000): string {
+  return text.length > max ? `${text.slice(0, max)}…` : text;
+}
+
+function matchesQuery(job: Job, q: string): boolean {
+  if (!q) return true;
+  const haystack = [job.title, job.company, job.location, job.tags.join(" ")]
+    .join(" ")
+    .toLowerCase();
+  return q
+    .toLowerCase()
+    .split(/\s+/)
+    .every((term) => haystack.includes(term));
+}
+
+async function getJson<T>(url: string): Promise<T> {
+  const res = await fetch(url, {
+    headers: { "User-Agent": USER_AGENT },
+    signal: AbortSignal.timeout(TIMEOUT_MS),
+  });
+  if (!res.ok) throw new Error(`responded ${res.status}`);
+  return (await res.json()) as T;
+}
+
+async function fetchRemotive(q: string): Promise<Job[]> {
+  const url = new URL("https://remotive.com/api/remote-jobs");
+  if (q) url.searchParams.set("search", q);
+  url.searchParams.set("limit", "20");
+  const data = await getJson<RemotiveResponse>(url.toString());
+  return (data.jobs ?? []).map((j) => ({
+    id: `remotive-${j.id}`,
+    source: "Remotive",
+    title: j.title ?? "",
+    company: j.company_name ?? "",
+    location: j.candidate_required_location || "Remote",
+    url: j.url ?? "",
+    description: truncate(stripHtml(j.description ?? "")),
+    postedAt: (j.publication_date ?? "").slice(0, 10),
+    tags: (j.tags ?? []).slice(0, 8),
+  }));
+}
+
+async function fetchArbeitnow(q: string): Promise<Job[]> {
+  const data = await getJson<ArbeitnowResponse>(
+    "https://www.arbeitnow.com/api/job-board-api"
+  );
+  const jobs: Job[] = (data.data ?? []).map((j) => ({
+    id: `arbeitnow-${j.slug}`,
+    source: "Arbeitnow",
+    title: j.title ?? "",
+    company: j.company_name ?? "",
+    location: j.remote ? "Remote" : j.location || "",
+    url: j.url ?? "",
+    description: truncate(stripHtml(j.description ?? "")),
+    postedAt: j.created_at
+      ? new Date(j.created_at * 1000).toISOString().slice(0, 10)
+      : "",
+    tags: [...(j.tags ?? []), ...(j.job_types ?? [])].slice(0, 8),
+  }));
+  return jobs.filter((job) => matchesQuery(job, q));
+}
+
+async function fetchRemoteOk(q: string): Promise<Job[]> {
+  const data = await getJson<RemoteOkJob[]>("https://remoteok.com/api");
+  const jobs: Job[] = data
+    .filter((j) => (j.id ?? j.slug) != null && j.position)
+    .map((j) => ({
+      id: `remoteok-${j.slug ?? j.id}`,
+      source: "RemoteOK",
+      title: j.position ?? "",
+      company: j.company ?? "",
+      location: j.location || "Remote",
+      url: j.url ?? "",
+      description: truncate(stripHtml(j.description ?? "")),
+      postedAt: (j.date ?? "").slice(0, 10),
+      tags: (j.tags ?? []).slice(0, 8),
+    }));
+  return jobs.filter((job) => matchesQuery(job, q));
+}
+
+async function fetchJobicy(q: string): Promise<Job[]> {
+  const url = new URL("https://jobicy.com/api/v2/remote-jobs");
+  url.searchParams.set("count", "50");
+  if (q) url.searchParams.set("tag", q);
+  const data = await getJson<JobicyResponse>(url.toString());
+  const jobs: Job[] = (data.jobs ?? []).map((j) => ({
+    id: `jobicy-${j.id}`,
+    source: "Jobicy",
+    title: j.jobTitle ?? "",
+    company: j.companyName ?? "",
+    location: j.jobGeo || "Remote",
+    url: j.url ?? "",
+    description: truncate(stripHtml(j.jobDescription ?? j.jobExcerpt ?? "")),
+    postedAt: (j.pubDate ?? "").slice(0, 10),
+    tags: [...(j.jobType ?? []), j.jobLevel ?? ""].filter(Boolean).slice(0, 8),
+  }));
+  return jobs.filter((job) => matchesQuery(job, q));
+}
+
+function toDate(value: string | number | undefined): string {
+  if (value == null || value === "") return "";
+  if (typeof value === "number") {
+    const ms = value > 1e12 ? value : value * 1000;
+    return new Date(ms).toISOString().slice(0, 10);
+  }
+  const parsed = new Date(value);
+  return Number.isNaN(parsed.getTime())
+    ? ""
+    : parsed.toISOString().slice(0, 10);
+}
+
+async function fetchHimalayas(q: string): Promise<Job[]> {
+  const url = new URL("https://himalayas.app/jobs/api");
+  url.searchParams.set("limit", "50");
+  const data = await getJson<HimalayasResponse>(url.toString());
+  const jobs: Job[] = (data.jobs ?? []).map((j) => ({
+    id: `himalayas-${j.guid ?? j.title ?? ""}`,
+    source: "Himalayas",
+    title: j.title ?? "",
+    company: j.companyName ?? "",
+    location: (j.locationRestrictions ?? []).join(", ") || "Remote",
+    url: j.applicationLink ?? "",
+    description: truncate(stripHtml(j.description ?? j.excerpt ?? "")),
+    postedAt: toDate(j.pubDate),
+    tags: (j.categories ?? []).slice(0, 8),
+  }));
+  return jobs.filter((job) => matchesQuery(job, q));
+}
+
+export interface JobsFetchResult {
+  jobs: Job[];
+  errors: string[];
+}
+
+export async function fetchAllJobs(q: string): Promise<JobsFetchResult> {
+  const fetchers: [string, () => Promise<Job[]>][] = [
+    ["Remotive", () => fetchRemotive(q)],
+    ["Arbeitnow", () => fetchArbeitnow(q)],
+    ["RemoteOK", () => fetchRemoteOk(q)],
+    ["Jobicy", () => fetchJobicy(q)],
+    ["Himalayas", () => fetchHimalayas(q)],
+  ];
+
+  const settled = await Promise.allSettled(fetchers.map(([, f]) => f()));
+
+  const errors = settled
+    .map((s, i) =>
+      s.status === "rejected"
+        ? `${fetchers[i][0]}: ${
+            s.reason instanceof Error ? s.reason.message : String(s.reason)
+          }`
+        : null
+    )
+    .filter((e): e is string => e !== null);
+
+  const seen = new Set<string>();
+  const jobs: Job[] = [];
+  for (const result of settled) {
+    if (result.status !== "fulfilled") continue;
+    for (const job of result.value) {
+      if (!job.title || !job.url) continue;
+      const dedupe = `${job.title}|${job.company}`.toLowerCase();
+      if (seen.has(dedupe)) continue;
+      seen.add(dedupe);
+      jobs.push(job);
+    }
+  }
+
+  return { jobs: jobs.slice(0, 60), errors };
+}
