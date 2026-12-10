@@ -2,7 +2,9 @@
 
 import { useState } from "react";
 import type { Scholarship } from "@/lib/types";
-import { Button, Field, TextArea, TextInput } from "./ui";
+import { loadUserConnectors } from "@/lib/connectors";
+import { Button, Field, Modal, TextArea, TextInput } from "./ui";
+import ConnectorsModal from "./ConnectorsModal";
 
 interface ScholarshipSearchProps {
   busy: boolean;
@@ -89,15 +91,21 @@ export default function ScholarshipSearch({
   const [searching, setSearching] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [manualOpen, setManualOpen] = useState(false);
+  const [connectorsOpen, setConnectorsOpen] = useState(false);
   const [manual, setManual] = useState({ title: "", provider: "", description: "", url: "" });
 
   async function search() {
     setSearching(true);
     setErrors([]);
     try {
-      const res = await fetch(
-        `/api/scholarships?q=${encodeURIComponent(query)}`
-      );
+      const res = await fetch("/api/scholarships", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          q: query,
+          connectors: loadUserConnectors(),
+        }),
+      });
       const data = (await res.json()) as {
         scholarships?: Scholarship[];
         errors?: string[];
@@ -164,7 +172,15 @@ export default function ScholarshipSearch({
           <Button onClick={() => setManualOpen(!manualOpen)}>
             Paste a scholarship
           </Button>
+          <Button onClick={() => setConnectorsOpen(!connectorsOpen)} title="Your own API connectors">
+            🔑 Connectors
+          </Button>
         </div>
+        {connectorsOpen && (
+          <Modal title="Your connectors" onClose={() => setConnectorsOpen(false)}>
+            <ConnectorsModal onClose={() => setConnectorsOpen(false)} />
+          </Modal>
+        )}
         <p className="mt-2 text-xs text-slate-400">
           Aggregated from open scholarship portals (OpportunitiesForAfricans,
           AfterSchoolAfrica, OpportunitiesCorners, ScholarshipsCorner). Found

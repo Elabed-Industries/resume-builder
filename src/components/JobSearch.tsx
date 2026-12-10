@@ -2,7 +2,9 @@
 
 import { useState } from "react";
 import type { Job } from "@/lib/types";
-import { Button, Field, TextArea, TextInput } from "./ui";
+import { hasAdzuna, loadUserConnectors } from "@/lib/connectors";
+import { Button, Field, Modal, TextArea, TextInput } from "./ui";
+import ConnectorsModal from "./ConnectorsModal";
 
 interface JobSearchProps {
   busy: boolean;
@@ -84,6 +86,7 @@ export default function JobSearch({ busy, onRun }: JobSearchProps) {
   const [searching, setSearching] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [manualOpen, setManualOpen] = useState(false);
+  const [connectorsOpen, setConnectorsOpen] = useState(false);
   const [manual, setManual] = useState({
     title: "",
     company: "",
@@ -95,7 +98,14 @@ export default function JobSearch({ busy, onRun }: JobSearchProps) {
     setSearching(true);
     setErrors([]);
     try {
-      const res = await fetch(`/api/jobs?q=${encodeURIComponent(query)}`);
+      const res = await fetch("/api/jobs", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          q: query,
+          connectors: loadUserConnectors(),
+        }),
+      });
       const data = (await res.json()) as { jobs?: Job[]; errors?: string[] };
       setJobs(data.jobs ?? []);
       setErrors(data.errors ?? []);
@@ -183,11 +193,22 @@ export default function JobSearch({ busy, onRun }: JobSearchProps) {
           <Button onClick={() => setManualOpen(!manualOpen)}>
             Paste a job
           </Button>
+          <Button
+            onClick={() => setConnectorsOpen(!connectorsOpen)}
+            title="Your own API connectors"
+          >
+            🔑 Connectors{hasAdzuna(loadUserConnectors()) ? " ✓" : ""}
+          </Button>
         </div>
         <p className="mt-2 text-xs text-slate-400">
           Aggregated from open job boards (Remotive, Arbeitnow). Found a job on
           LinkedIn or elsewhere? Use “Paste a job” to run the agent on it.
         </p>
+        {connectorsOpen && (
+          <Modal title="Your connectors" onClose={() => setConnectorsOpen(false)}>
+            <ConnectorsModal onClose={() => setConnectorsOpen(false)} />
+          </Modal>
+        )}
         {errors.length > 0 && (
           <p className="mt-2 text-xs text-amber-600">
             Some sources failed: {errors.join("; ")}

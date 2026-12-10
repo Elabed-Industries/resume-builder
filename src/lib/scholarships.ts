@@ -1,4 +1,23 @@
 import type { Scholarship } from "./types";
+import type { UserConnectorKeys } from "./connectors";
+
+interface WorqnowScholarship {
+  name?: string;
+  type?: string;
+  value?: string;
+  eligibility?: string;
+  notes?: string;
+}
+
+interface WorqnowUniversity {
+  university_code?: string;
+  university_name?: string;
+  scholarships?: WorqnowScholarship[];
+}
+
+interface WorqnowResponse {
+  data?: WorqnowUniversity[];
+}
 
 interface WpPost {
   id: number;
@@ -56,6 +75,15 @@ function extractFunding(text: string): string {
   return m ? m[0] : "";
 }
 
+async function getJson<T>(url: string): Promise<T> {
+  const res = await fetch(url, {
+    headers: { "User-Agent": USER_AGENT },
+    signal: AbortSignal.timeout(TIMEOUT_MS),
+  });
+  if (!res.ok) throw new Error(`responded ${res.status}`);
+  return (await res.json()) as T;
+}
+
 async function fetchWpPosts(
   source: string,
   base: string,
@@ -109,19 +137,64 @@ async function fetchScholarshipsCorner(q: string) {
   return fetchWpPosts("ScholarshipsCorner", "https://scholarshipscorner.website", q);
 }
 
+async function fetchWorqnowScholarships(
+  q: string,
+  keys: UserConnectorKeys
+): Promise<Scholarship[]> {
+  const country = keys.worqnowCountry || "uk";
+  const url = new URL(
+    `https://api.worqnow.ai/education/${country}/scholarships`
+  );
+  const data = await getJson<WorqnowResponse>(url.toString());
+  const results: Scholarship[] = [];
+  for (const [i, uni] of (data.data ?? []).entries()) {
+    for (const [j, s] of (uni.scholarships ?? []).entries()) {
+      const title = s.name ?? "";
+      if (!title) continue;
+      const eligibility = stripHtml(s.eligibility ?? "");
+      const notes = stripHtml(s.notes ?? "");
+      const description = [eligibility, notes].filter(Boolean).join(". ");
+      if (description.length < 20) continue;
+      if (
+        q &&
+        !`${title} ${description}`.toLowerCase().includes(q.toLowerCase())
+      )
+        continue;
+      results.push({
+        id: `worqnow-${country}-${i}-${j}`,
+        source: `WorqNow · ${country.toUpperCase()}`,
+        title,
+        provider:
+          uni.university_name ??
+          (uni.university_code
+            ? uni.university_code.replace(/_/g, " ")
+            : ""),
+        deadline: "",
+        funding: [s.value, s.type].filter(Boolean).join(" · "),
+        url: "",
+        description,
+        postedAt: "",
+      });
+    }
+  }
+  return results;
+}
+
 export interface ScholarshipsFetchResult {
   scholarships: Scholarship[];
   errors: string[];
 }
 
 export async function fetchAllScholarships(
-  q: string
+  q: string,
+  keys: UserConnectorKeys = {}
 ): Promise<ScholarshipsFetchResult> {
   const fetchers: [string, () => Promise<Scholarship[]>][] = [
     ["OpportunitiesForAfricans", () => fetchOpportunitiesForAfricans(q)],
     ["AfterSchoolAfrica", () => fetchAfterSchoolAfrica(q)],
     ["OpportunitiesCorners", () => fetchOpportunitiesCorners(q)],
     ["ScholarshipsCorner", () => fetchScholarshipsCorner(q)],
+    ["WorqNow", () => fetchWorqnowScholarships(q, keys)],
   ];
 
   const settled = await Promise.allSettled(fetchers.map(([, f]) => f()));
@@ -137,15 +210,29 @@ export async function fetchAllScholarships(
     .filter((e): e is string => e !== null);
 
   const seen = new Set<string>();
+  const buckets = settled
+    .filter(
+      (s): s is PromiseFulfilledResult<Scholarship[]> => s.status === "fulfilled"
+    )
+    .map((s) => s.value);
+  const cursors = buckets.map(() => 0);
   const scholarships: Scholarship[] = [];
-  for (const result of settled) {
-    if (result.status !== "fulfilled") continue;
-    for (const s of result.value) {
-      const dedupe = s.title.toLowerCase().slice(0, 80);
-      if (seen.has(dedupe)) continue;
-      seen.add(dedupe);
-      scholarships.push(s);
+  while (scholarships.length < 30) {
+    let advanced = false;
+    for (let b = 0; b < buckets.length && scholarships.length < 30; b++) {
+      const bucket = buckets[b];
+      while (cursors[b] < bucket.length) {
+        const s = bucket[cursors[b]];
+        cursors[b] += 1;
+        const dedupe = s.title.toLowerCase().slice(0, 80);
+        if (seen.has(dedupe)) continue;
+        seen.add(dedupe);
+        scholarships.push(s);
+        advanced = true;
+        break;
+      }
     }
+    if (!advanced) break;
   }
 
   return { scholarships: scholarships.slice(0, 30), errors };

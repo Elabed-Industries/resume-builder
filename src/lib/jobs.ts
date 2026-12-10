@@ -1,5 +1,33 @@
 import type { Job } from "./types";
 import { listPostings } from "./store";
+import {
+  hasAdzuna,
+  type UserConnectorKeys,
+} from "./connectors";
+
+interface AdzunaResult {
+  id?: string;
+  title?: string;
+  company?: { display_name?: string };
+  location?: { display_name?: string };
+  description?: string;
+  redirect_url?: string;
+  created?: string;
+  salary_min?: number;
+  salary_max?: number;
+  category?: { label?: string };
+}
+
+interface AdzunaResponse {
+  results?: AdzunaResult[];
+}
+
+function salaryTag(min?: number, max?: number): string | null {
+  if (!min && !max) return null;
+  const lo = Math.round(min ?? max ?? 0);
+  const hi = Math.round(max ?? min ?? 0);
+  return lo === hi ? `~${lo.toLocaleString()}` : `${lo.toLocaleString()}–${hi.toLocaleString()}`;
+}
 
 interface RemotiveJob {
   id: number;
@@ -226,6 +254,40 @@ async function fetchHimalayas(q: string): Promise<Job[]> {
   return jobs.filter((job) => matchesQuery(job, q));
 }
 
+async function fetchAdzuna(
+  q: string,
+  keys: UserConnectorKeys
+): Promise<Job[]> {
+  const appId = keys.adzunaAppId || process.env.ADZUNA_APP_ID || "";
+  const appKey = keys.adzunaAppKey || process.env.ADZUNA_APP_KEY || "";
+  if (!appId || !appKey) throw new Error("no credentials");
+  const country = keys.adzunaCountry || "us";
+  const url = new URL(
+    `https://api.adzuna.com/v1/api/jobs/${country}/search/1`
+  );
+  url.searchParams.set("app_id", appId);
+  url.searchParams.set("app_key", appKey);
+  if (q) url.searchParams.set("what", q);
+  url.searchParams.set("results_per_page", "25");
+  url.searchParams.set("content-type", "application/json");
+  const data = await getJson<AdzunaResponse>(url.toString());
+  return (data.results ?? [])
+    .filter((r) => r.title && r.redirect_url)
+    .map((r) => ({
+      id: `adzuna-${r.id ?? r.redirect_url}`,
+      source: "Adzuna",
+      title: r.title ?? "",
+      company: r.company?.display_name ?? "",
+      location: r.location?.display_name || country.toUpperCase(),
+      url: r.redirect_url ?? "",
+      description: truncate(stripHtml(r.description ?? "")),
+      postedAt: (r.created ?? "").slice(0, 10),
+      tags: [r.category?.label ?? "", salaryTag(r.salary_min, r.salary_max) ?? ""]
+        .filter(Boolean)
+        .slice(0, 8),
+    }));
+}
+
 export interface JobsFetchResult {
   jobs: Job[];
   errors: string[];
@@ -249,7 +311,10 @@ async function fetchEmployerPostings(q: string): Promise<Job[]> {
   return jobs.filter((job) => matchesQuery(job, q));
 }
 
-export async function fetchAllJobs(q: string): Promise<JobsFetchResult> {
+export async function fetchAllJobs(
+  q: string,
+  keys: UserConnectorKeys = {}
+): Promise<JobsFetchResult> {
   const fetchers: [string, () => Promise<Job[]>][] = [
     ["Remotive", () => fetchRemotive(q)],
     ["Arbeitnow", () => fetchArbeitnow(q)],
@@ -258,6 +323,9 @@ export async function fetchAllJobs(q: string): Promise<JobsFetchResult> {
     ["Himalayas", () => fetchHimalayas(q)],
     ["Employer postings", () => fetchEmployerPostings(q)],
   ];
+  if (hasAdzuna(keys)) {
+    fetchers.push(["Adzuna", () => fetchAdzuna(q, keys)]);
+  }
 
   const settled = await Promise.allSettled(fetchers.map(([, f]) => f()));
 
