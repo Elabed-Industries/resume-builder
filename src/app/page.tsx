@@ -7,6 +7,7 @@ import Autopilot from "@/components/Autopilot";
 import Chat from "@/components/Chat";
 import Editor from "@/components/Editor";
 import JobSearch from "@/components/JobSearch";
+import OpportunityFeed from "@/components/OpportunityFeed";
 import ScholarshipSearch from "@/components/ScholarshipSearch";
 import Preview from "@/components/Preview";
 import { Button, Modal, TextArea } from "@/components/ui";
@@ -30,7 +31,7 @@ const SEEN_KEY = "resume-ai-builder:seen:v1";
 const MAX_SEEN = 2000;
 const MAX_LOG = 30;
 
-type View = "chat" | "builder" | "jobs" | "scholarships" | "applications";
+type View = "chat" | "builder" | "jobs" | "scholarships" | "feed" | "applications";
 
 export default function Home() {
   const [resume, setResume] = useState<Resume>(SAMPLE_RESUME);
@@ -269,6 +270,7 @@ export default function Home() {
     { id: "builder", label: "Builder" },
     { id: "jobs", label: "Jobs" },
     { id: "scholarships", label: "Scholarships" },
+    { id: "feed", label: "Opportunities" },
     { id: "applications", label: "Applications", badge: applications.length },
   ];
 
@@ -442,6 +444,14 @@ export default function Home() {
               onRun={(scholarships) =>
                 runAgent(scholarships, "scholarship")
               }
+            />
+          </div>
+        )}
+        {view === "feed" && (
+          <div className="mx-auto max-w-3xl">
+            <OpportunityFeed
+              busy={aiDisabled}
+              onRun={(jobs) => runAgent(jobs, "job")}
             />
           </div>
         )}
