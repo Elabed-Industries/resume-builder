@@ -11,6 +11,16 @@ interface MistralResponse {
   choices?: MistralChoice[];
 }
 
+export interface ChatMessage {
+  role: "user" | "assistant";
+  content: string;
+}
+
+interface ApiChatMessage {
+  role: "system" | "user" | "assistant";
+  content: string;
+}
+
 export class MissingApiKeyError extends Error {
   constructor() {
     super(
@@ -67,6 +77,36 @@ export async function callMistral(
   return content;
 }
 
+export async function streamMistralChat(
+  messages: ApiChatMessage[]
+): Promise<ReadableStream<Uint8Array>> {
+  const apiKey = process.env.MISTRAL_API_KEY;
+  if (!apiKey) {
+    throw new MissingApiKeyError();
+  }
+  const model = process.env.MISTRAL_MODEL || DEFAULT_MODEL;
+  const res = await fetch(MISTRAL_API_URL, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${apiKey}`,
+    },
+    body: JSON.stringify({
+      model,
+      temperature: 0.5,
+      stream: true,
+      messages,
+    }),
+  });
+  if (!res.ok || !res.body) {
+    const detail = await res.text().catch(() => "");
+    throw new Error(
+      `Mistral API error (${res.status}): ${detail.slice(0, 300)}`
+    );
+  }
+  return res.body;
+}
+
 export function parseJsonObject<T>(raw: string): T {
   let text = raw.trim();
   const fenced = text.match(/```(?:json)?\s*([\s\S]*?)\s*```/);
@@ -115,6 +155,22 @@ export function resumeDigest(resume: Resume | undefined): string {
   if (resume.skills.length) parts.push(`Skills: ${resume.skills.join(", ")}`);
   if (resume.summary) parts.push(`Current summary: ${resume.summary}`);
   return parts.join("\n\n") || "(resume is empty)";
+}
+
+export function chatSystemPrompt(resume: Resume | undefined): string {
+  return [
+    "You are ResumeAI, a friendly expert resume writer and career coach inside a resume builder app.",
+    "The user's current resume data is below. Answer questions about it, review it, and improve it.",
+    "Never invent employers, dates, degrees, metrics, or credentials the user did not provide.",
+    "Keep answers concise, warm, and actionable. Use short markdown-ish formatting: plain paragraphs, lines starting with '- ' for lists, **bold** for emphasis.",
+    "When the user asks you to change, rewrite, add, or remove anything in the resume, do two things: reply with a one-sentence summary of what you changed, then append the COMPLETE updated resume in one fenced code block using triple backticks and the language tag 'resume', containing JSON exactly in this shape:",
+    RESUME_JSON_SHAPE,
+    "The resume block must include every section, even unchanged ones — the app replaces the whole resume with it.",
+    "For questions, feedback, or advice that does not change the resume, never include a resume block.",
+    "---",
+    "Current resume:",
+    resumeDigest(resume),
+  ].join("\n");
 }
 
 export function resumeKeys(resume: Resume): Resume {

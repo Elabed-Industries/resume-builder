@@ -5,6 +5,11 @@ A resume/CV builder with a live A4 preview and AI assistance powered by the
 
 ## Features
 
+- **AI chat assistant** — a Le Chat-style conversation with streaming replies,
+  suggestion prompts, and a stop button. The assistant sees your live resume:
+  ask it to rewrite the summary, review you like a recruiter, or change
+  anything — when it edits the resume it returns the full updated version with
+  a one-click "Apply to resume" card.
 - **Structured editor** — personal details, summary, experience, education,
   projects, and skills with add/remove entries.
 - **Live A4 preview** — zoomable, print-accurate preview with two templates
@@ -101,6 +106,7 @@ only the AI buttons return an error.
 src/
   app/
     api/ai/route.ts    # Mistral-powered actions: summary, bullets, tailor, application, generate
+    api/chat/route.ts  # streaming AI chat assistant (SSE → plain text), resume-aware
     api/auth/…         # employer register / login / logout / me (session cookie)
     api/employer/postings/… # employer job & internship postings (auth-protected)
     api/jobs/route.ts  # job search aggregation (5 open boards + employer postings, no keys)
@@ -110,6 +116,7 @@ src/
     api/watch/route.ts # auto-pilot cycle: search → free pre-filter → AI on top matches
     page.tsx           # tabs (builder / jobs / applications), autopilot loop, autosave, PDF export
   components/
+    Chat.tsx           # AI chat assistant (streaming bubbles, suggestions, apply-resume card)
     Editor.tsx         # structured resume editor with AI buttons
     Preview.tsx        # A4 live preview (modern + classic templates)
     JobSearch.tsx      # job search + paste-a-job form

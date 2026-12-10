@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import Applications from "@/components/Applications";
 import Autopilot from "@/components/Autopilot";
+import Chat from "@/components/Chat";
 import Editor from "@/components/Editor";
 import JobSearch from "@/components/JobSearch";
 import ScholarshipSearch from "@/components/ScholarshipSearch";
@@ -29,7 +30,7 @@ const SEEN_KEY = "resume-ai-builder:seen:v1";
 const MAX_SEEN = 2000;
 const MAX_LOG = 30;
 
-type View = "builder" | "jobs" | "scholarships" | "applications";
+type View = "chat" | "builder" | "jobs" | "scholarships" | "applications";
 
 export default function Home() {
   const [resume, setResume] = useState<Resume>(SAMPLE_RESUME);
@@ -40,7 +41,7 @@ export default function Home() {
   const [notes, setNotes] = useState("");
   const [jobDescription, setJobDescription] = useState("");
   const [zoom, setZoom] = useState(0.7);
-  const [view, setView] = useState<View>("builder");
+  const [view, setView] = useState<View>("chat");
   const [applications, setApplications] = useState<Application[]>([]);
   const [autopilotRunning, setAutopilotRunning] = useState(false);
   const [prefs, setPrefs] = useState<Preferences>(DEFAULT_PREFERENCES);
@@ -264,6 +265,7 @@ export default function Home() {
   const aiDisabled = aiBusy !== null;
 
   const tabs: { id: View; label: string; badge?: number }[] = [
+    { id: "chat", label: "AI Chat" },
     { id: "builder", label: "Builder" },
     { id: "jobs", label: "Jobs" },
     { id: "scholarships", label: "Scholarships" },
@@ -396,6 +398,15 @@ export default function Home() {
       </header>
 
       <main className="mx-auto max-w-7xl px-4 py-6">
+        {view === "chat" && (
+          <Chat
+            resume={resume}
+            onApply={(next) =>
+              setResume({ ...next, template: resume.template, accent: resume.accent })
+            }
+            onOpenBuilder={() => setView("builder")}
+          />
+        )}
         {view === "jobs" && (
           <div className="mx-auto max-w-3xl space-y-4">
             <Autopilot
