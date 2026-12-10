@@ -5,6 +5,7 @@ import {
   canonicalUrl,
   type FeedEvent,
   type FeedItem,
+  type FeedProfile,
   type FeedSourceConfig,
   type FeedThread,
 } from "./feed";
@@ -60,15 +61,49 @@ export function validateItem(item: FeedItem): FeedItem {
   return item;
 }
 
+export interface DeadlineChange {
+  url: string;
+  title: string;
+  from: string;
+  to: string;
+}
+
 export async function snapshotSource(
   source: string,
   items: FeedItem[]
-): Promise<number> {
+): Promise<{ count: number; deadlineChanges: DeadlineChange[] }> {
   const store = await readJson<SnapshotStore>("feed-items.json", {});
   for (const item of items) validateItem(item);
-  store[source] = { seen: new Date().toISOString(), items };
+  const now = new Date().toISOString();
+  const prior = store[source];
+  const deadlineChanges: DeadlineChange[] = [];
+  if (prior) {
+    const keyOf = (i: FeedItem): string => {
+      try {
+        return canonicalUrl(i.canonical_url || i.url);
+      } catch {
+        return i.url;
+      }
+    };
+    const oldDeadlines = new Map(
+      prior.items.map((i) => [keyOf(i), i.deadline ?? ""])
+    );
+    for (const item of items) {
+      const key = keyOf(item);
+      const from = oldDeadlines.get(key);
+      if (from !== undefined && (item.deadline ?? "") !== from) {
+        deadlineChanges.push({
+          url: key,
+          title: item.title,
+          from: from || "(none)",
+          to: item.deadline || "(none)",
+        });
+      }
+    }
+  }
+  store[source] = { seen: now, items };
   await writeJson("feed-items.json", store);
-  return items.length;
+  return { count: items.length, deadlineChanges };
 }
 
 export async function snapshotFailed(source: string): Promise<void> {
@@ -102,7 +137,75 @@ export async function loadSourceConfig(): Promise<FeedSourceConfig[]> {
       adapter: "grants",
       keyword: "education",
     },
+    {
+      name: "Sweden JobSearch (JobTech, CC0)",
+      adapter: "jobtech",
+    },
   ];
+}
+
+interface ProfileStore {
+  profile: FeedProfile;
+  dismissed: { url: string; reason: string; at: string }[];
+  saved: string[];
+}
+
+const EMPTY_PROFILE: FeedProfile = {
+  skills: "",
+  location: "",
+  years: "",
+  nationality: "",
+  kind: "",
+  education: "",
+};
+
+async function readProfileStore(): Promise<ProfileStore> {
+  return readJson<ProfileStore>("feed-profile.json", {
+    profile: EMPTY_PROFILE,
+    dismissed: [],
+    saved: [],
+  });
+}
+
+export async function getProfileState(): Promise<{
+  profile: FeedProfile;
+  dismissed: Set<string>;
+  saved: Set<string>;
+}> {
+  const store = await readProfileStore();
+  return {
+    profile: store.profile,
+    dismissed: new Set(store.dismissed.map((d) => d.url)),
+    saved: new Set(store.saved),
+  };
+}
+
+export async function saveProfile(profile: FeedProfile): Promise<void> {
+  const store = await readProfileStore();
+  store.profile = profile;
+  await writeJson("feed-profile.json", store);
+}
+
+export async function dismissOpportunity(
+  url: string,
+  reason: string
+): Promise<void> {
+  const store = await readProfileStore();
+  if (!store.dismissed.some((d) => d.url === url)) {
+    store.dismissed.push({
+      url,
+      reason: reason.slice(0, 40),
+      at: new Date().toISOString(),
+    });
+    await writeJson("feed-profile.json", store);
+  }
+}
+
+export async function setSaved(url: string, saved: boolean): Promise<void> {
+  const store = await readProfileStore();
+  const filtered = store.saved.filter((u) => u !== url);
+  store.saved = saved ? [...filtered, url] : filtered;
+  await writeJson("feed-profile.json", store);
 }
 
 interface ThreadStore {
@@ -124,11 +227,12 @@ async function writeThreads(store: ThreadStore): Promise<void> {
 }
 
 export async function recordMatches(
-  rows: { canonical: string; title: string; organization: string; matches: string[]; pending: string[]; score: number }[]
+  rows: { canonical: string; title: string; organization: string; matches: string[]; pending: string[]; score: number }[],
+  dismissed: Set<string> = new Set()
 ): Promise<void> {
   const store = await readThreads();
   for (const row of rows) {
-    if (row.score <= 0) continue;
+    if (row.score <= 0 || dismissed.has(row.canonical)) continue;
     const existing = store.threads.find((t) => t.url === row.canonical);
     if (existing) continue;
     const id = store.nextId++;
@@ -162,6 +266,43 @@ export async function recordMatches(
     t.unread = Math.max(0, store.events.filter((e) => e.thread === t.id && e.id > t.seen).length);
   }
   await writeThreads(store);
+}
+
+export async function recordDeadlineChanges(
+  changes: DeadlineChange[]
+): Promise<number> {
+  if (changes.length === 0) return 0;
+  const store = await readThreads();
+  let recorded = 0;
+  for (const change of changes) {
+    const thread = store.threads.find((t) => t.url === change.url);
+    if (!thread) continue;
+    const body = `Deadline changed: ${change.from} → ${change.to}`;
+    if (store.events.some((e) => e.thread === thread.id && e.body === body)) {
+      continue;
+    }
+    store.events.push({
+      id: store.events.length + 1,
+      thread: thread.id,
+      kind: "update",
+      body,
+      created: new Date().toISOString(),
+    });
+    recorded += 1;
+  }
+  for (const t of store.threads) {
+    const latest = Math.max(
+      0,
+      ...store.events.filter((e) => e.thread === t.id).map((e) => e.id)
+    );
+    t.latest = latest;
+    t.unread = Math.max(
+      0,
+      store.events.filter((e) => e.thread === t.id && e.id > t.seen).length
+    );
+  }
+  await writeThreads(store);
+  return recorded;
 }
 
 export async function listThreads(): Promise<FeedThread[]> {

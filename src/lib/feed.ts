@@ -1,5 +1,7 @@
 export type FeedKind = "job" | "internship" | "scholarship" | "grant";
 
+export type EducationLevel = "highschool" | "bachelor" | "master" | "phd";
+
 export interface FeedItem {
   id: string;
   kind: FeedKind;
@@ -10,6 +12,7 @@ export interface FeedItem {
   location?: string;
   deadline?: string;
   min_years?: number;
+  min_education?: EducationLevel;
   nationalities?: string[];
   skills?: string[];
 }
@@ -20,11 +23,34 @@ export interface FeedProfile {
   years: string;
   nationality: string;
   kind: string;
+  education: string;
+}
+
+export const EDUCATION_RANK: Record<string, number> = {
+  "": 0,
+  highschool: 1,
+  bachelor: 2,
+  master: 3,
+  phd: 4,
+};
+
+export interface FeedUserState {
+  dismissed: Set<string>;
+  saved: Set<string>;
 }
 
 export interface FeedSourceConfig {
   name: string;
-  adapter: "demo" | "json" | "grants" | "usajobs" | "greenhouse" | "lever" | "ashby";
+  adapter:
+    | "demo"
+    | "json"
+    | "grants"
+    | "usajobs"
+    | "greenhouse"
+    | "lever"
+    | "ashby"
+    | "jobtech"
+    | "jooble";
   keyword?: string;
   board?: string;
   organization?: string;
@@ -39,6 +65,7 @@ export interface RankedItem extends FeedItem {
   matches: string[];
   pending: string[];
   score: number;
+  saved?: boolean;
 }
 
 export interface FeedThread {
@@ -95,7 +122,8 @@ function wordHit(content: string, term: string): boolean {
 
 export function rankFeed(
   items: { source: string; seen: string; item: FeedItem }[],
-  profile: FeedProfile
+  profile: FeedProfile,
+  state: FeedUserState = { dismissed: new Set(), saved: new Set() }
 ): RankedItem[] {
   const groups = new Map<string, RankedItem>();
   for (const { source, seen, item } of items) {
@@ -105,6 +133,7 @@ export function rankFeed(
     } catch {
       continue;
     }
+    if (state.dismissed.has(canonical)) continue;
     let group = groups.get(canonical);
     if (!group) {
       group = {
@@ -160,6 +189,18 @@ export function rankFeed(
       }
     }
 
+    const requiredEducation = row.min_education
+      ? (EDUCATION_RANK[row.min_education] ?? 0)
+      : null;
+    if (requiredEducation !== null) {
+      const userEducation = EDUCATION_RANK[profile.education] ?? 0;
+      if (profile.education === "") {
+        pending.push("Confirm education");
+      } else if (userEducation < requiredEducation) {
+        continue;
+      }
+    }
+
     const terms = profile.skills
       .split(",")
       .map((s) => s.trim().toLowerCase())
@@ -177,6 +218,7 @@ export function rankFeed(
       matches,
       pending,
       score: 2 * matches.length + (local ? 1 : 0),
+      saved: state.saved.has(row.canonical),
     });
   }
 

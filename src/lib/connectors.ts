@@ -3,6 +3,7 @@ export interface UserConnectorKeys {
   adzunaAppKey?: string;
   adzunaCountry?: string;
   worqnowCountry?: string;
+  joobleApiKey?: string;
 }
 
 export const ADZUNA_COUNTRIES = [
@@ -49,6 +50,7 @@ export function sanitizeConnectors(input: unknown): UserConnectorKeys {
     adzunaAppKey: clean(raw.adzunaAppKey, 64),
     adzunaCountry: clean(raw.adzunaCountry, 4)?.toLowerCase(),
     worqnowCountry: clean(raw.worqnowCountry, 4)?.toLowerCase(),
+    joobleApiKey: clean(raw.joobleApiKey, 80),
   };
 }
 

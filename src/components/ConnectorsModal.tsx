@@ -104,6 +104,25 @@ export default function ConnectorsModal({
         </Field>
       </div>
 
+      <div className="space-y-3 rounded-lg border border-slate-200 p-4">
+        <div>
+          <h3 className="text-sm font-semibold text-slate-900">
+            Jooble {keys.joobleApiKey ? "✅" : "— optional"}
+          </h3>
+          <p className="text-xs text-slate-500">
+            Adds aggregated jobs per country (free plan: 100 requests/day per
+            key per country). Free key at jooble.org/api.
+          </p>
+        </div>
+        <Field label="API key">
+          <TextInput
+            value={keys.joobleApiKey ?? ""}
+            onChange={(v) => setKeys((k) => ({ ...k, joobleApiKey: v }))}
+            placeholder="xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+          />
+        </Field>
+      </div>
+
       <div className="flex items-center gap-3">
         <Button variant="primary" onClick={save}>
           {saved ? "Saved ✓" : "Save connectors"}

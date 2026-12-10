@@ -6,6 +6,7 @@ import {
 import {
   listFeedItems,
   loadSourceConfig,
+  recordDeadlineChanges,
   snapshotFailed,
   snapshotSource,
 } from "./feedStore";
@@ -154,8 +155,13 @@ async function fetchUsajobs(keyword: string): Promise<FeedItem[]> {
   }
 }
 
+interface SyncKeys {
+  joobleApiKey?: string;
+}
+
 async function fetchSource(
-  config: FeedSourceConfig
+  config: FeedSourceConfig,
+  keys: SyncKeys = {}
 ): Promise<FeedItem[]> {
   if (config.adapter === "demo") return DEMO_ITEMS;
   if (config.adapter === "grants") {
@@ -163,6 +169,64 @@ async function fetchSource(
   }
   if (config.adapter === "usajobs") {
     return fetchUsajobs(config.keyword || "");
+  }
+  if (config.adapter === "jobtech") {
+    const url = new URL("https://jobsearch.api.jobtechdev.se/search");
+    if (config.keyword) url.searchParams.set("q", config.keyword);
+    url.searchParams.set("limit", "100");
+    const data = await getJson<{
+      hits?: {
+        id?: string;
+        headline?: string;
+        employer?: { name?: string };
+        workplace_address?: { municipality?: string };
+        application_details?: { url?: string; application_deadline?: string };
+        removed?: boolean;
+      }[];
+    }>(url.toString());
+    return (data.hits ?? [])
+      .filter((x) => !x.removed && x.id && x.headline)
+      .map((x) => ({
+        id: x.id ?? "",
+        kind: "job" as const,
+        title: x.headline ?? "",
+        organization:
+          x.employer?.name ?? "Swedish Public Employment Service",
+        url: x.application_details?.url ?? "",
+        location: x.workplace_address?.municipality ?? "",
+        deadline: (x.application_details?.application_deadline ?? "").slice(0, 10),
+      }))
+      .filter((x) => Boolean(x.url));
+  }
+  if (config.adapter === "jooble") {
+    const apiKey = keys.joobleApiKey || process.env.JOOBLE_API_KEY;
+    if (!apiKey) throw new Error("no Jooble API key");
+    const data = await getJson<{
+      jobs?: {
+        title?: string;
+        company?: string;
+        location?: string;
+        link?: string;
+      }[];
+    }>(`https://jooble.org/api/${encodeURIComponent(apiKey)}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        keywords: config.keyword || "",
+        location: config.organization || "",
+        page: 1,
+      }),
+    });
+    return (data.jobs ?? [])
+      .filter((x) => x.title && x.link)
+      .map((x) => ({
+        id: x.link ?? x.title ?? "",
+        kind: "job" as const,
+        title: x.title ?? "",
+        organization: x.company || config.organization || "Jooble",
+        url: x.link ?? "",
+        location: x.location ?? "",
+      }));
   }
   const board = config.board ?? "";
   if (!/^[\w.-]+$/.test(board)) throw new Error("Invalid board name");
@@ -241,17 +305,24 @@ export interface SyncResult {
   source: string;
   count: number;
   error?: string;
+  deadlineUpdates?: number;
 }
 
-export async function syncAllSources(): Promise<SyncResult[]> {
+export async function syncAllSources(
+  keys: SyncKeys = {}
+): Promise<SyncResult[]> {
   const configs = await loadSourceConfig();
   const results = await Promise.all(
     configs.map(async (config): Promise<SyncResult> => {
       try {
-        const rows = await fetchSource(config);
+        const rows = await fetchSource(config, keys);
         for (const row of rows) canonicalUrl(row.canonical_url || row.url);
-        const count = await snapshotSource(config.name, rows);
-        return { source: config.name, count };
+        const { count, deadlineChanges } = await snapshotSource(
+          config.name,
+          rows
+        );
+        const deadlineUpdates = await recordDeadlineChanges(deadlineChanges);
+        return { source: config.name, count, deadlineUpdates };
       } catch (err) {
         await snapshotFailed(config.name);
         return {
