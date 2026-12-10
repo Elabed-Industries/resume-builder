@@ -4,6 +4,7 @@ import {
   hasAdzuna,
   type UserConnectorKeys,
 } from "./connectors";
+import { fetchCompanyJobs, sanitizeCompanies } from "./ats";
 
 interface AdzunaResult {
   id?: string;
@@ -313,8 +314,11 @@ async function fetchEmployerPostings(q: string): Promise<Job[]> {
 
 export async function fetchAllJobs(
   q: string,
-  keys: UserConnectorKeys = {}
+  keys: UserConnectorKeys = {},
+  companies: unknown = []
 ): Promise<JobsFetchResult> {
+  const companyTokens = sanitizeCompanies(companies);
+  let errorsFromAts: string[] = [];
   const fetchers: [string, () => Promise<Job[]>][] = [
     ["Remotive", () => fetchRemotive(q)],
     ["Arbeitnow", () => fetchArbeitnow(q)],
@@ -325,6 +329,12 @@ export async function fetchAllJobs(
   ];
   if (hasAdzuna(keys)) {
     fetchers.push(["Adzuna", () => fetchAdzuna(q, keys)]);
+  }
+  if (companyTokens.length > 0) {
+    fetchers.push(["Company ATS", () => fetchCompanyJobs(companyTokens).then((r) => {
+      errorsFromAts = r.errors;
+      return r.jobs;
+    })]);
   }
 
   const settled = await Promise.allSettled(fetchers.map(([, f]) => f()));
@@ -340,17 +350,31 @@ export async function fetchAllJobs(
     .filter((e): e is string => e !== null);
 
   const seen = new Set<string>();
+  const buckets = settled
+    .filter(
+      (s): s is PromiseFulfilledResult<Job[]> => s.status === "fulfilled"
+    )
+    .map((s) => s.value);
+  const cursors = buckets.map(() => 0);
   const jobs: Job[] = [];
-  for (const result of settled) {
-    if (result.status !== "fulfilled") continue;
-    for (const job of result.value) {
-      if (!job.title) continue;
-      const dedupe = `${job.title}|${job.company}`.toLowerCase();
-      if (seen.has(dedupe)) continue;
-      seen.add(dedupe);
-      jobs.push(job);
+  while (jobs.length < 60) {
+    let advanced = false;
+    for (let b = 0; b < buckets.length && jobs.length < 60; b++) {
+      const bucket = buckets[b];
+      while (cursors[b] < bucket.length) {
+        const job = bucket[cursors[b]];
+        cursors[b] += 1;
+        if (!job.title) continue;
+        const dedupe = `${job.title}|${job.company}`.toLowerCase();
+        if (seen.has(dedupe)) continue;
+        seen.add(dedupe);
+        jobs.push(job);
+        advanced = true;
+        break;
+      }
     }
+    if (!advanced) break;
   }
 
-  return { jobs: jobs.slice(0, 60), errors };
+  return { jobs: jobs.slice(0, 60), errors: [...errors, ...errorsFromAts] };
 }

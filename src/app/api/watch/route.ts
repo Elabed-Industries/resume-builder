@@ -43,7 +43,11 @@ export async function POST(request: Request) {
   );
   const seen = new Set(body.seenIds ?? []);
 
-  const { jobs, errors: sourceErrors } = await fetchAllJobs(query);
+  const { jobs, errors: sourceErrors } = await fetchAllJobs(
+    query,
+    {},
+    body.preferences?.companies
+  );
 
   const fresh = jobs.filter(
     (j) => !seen.has(j.id) && j.description.trim().length > 150

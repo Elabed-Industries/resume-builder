@@ -5,6 +5,7 @@ export interface Preferences {
   minScore: number;
   maxPerCycle: number;
   intervalMinutes: number;
+  companies?: string[];
 }
 
 export const DEFAULT_PREFERENCES: Preferences = {

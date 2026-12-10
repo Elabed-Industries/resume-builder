@@ -80,6 +80,21 @@ export default function Autopilot({
             ))}
           </select>
         </Field>
+        <Field label="Track companies (ATS)">
+          <TextInput
+            value={(prefs.companies ?? []).join(", ")}
+            onChange={(v) =>
+              onPrefsChange({
+                ...prefs,
+                companies: v
+                  .split(",")
+                  .map((c) => c.trim())
+                  .filter(Boolean),
+              })
+            }
+            placeholder="stripe, openai"
+          />
+        </Field>
         <Field label={`Match threshold: ${prefs.minScore}%`}>
           <input
             type="range"

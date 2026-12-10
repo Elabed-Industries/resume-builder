@@ -79,6 +79,7 @@ function JobCard({
 
 export default function JobSearch({ busy, onRun }: JobSearchProps) {
   const [query, setQuery] = useState("");
+  const [companies, setCompanies] = useState("");
   const [jobType, setJobType] = useState<"all" | "jobs" | "internships">("all");
   const [jobs, setJobs] = useState<Job[]>([]);
   const [errors, setErrors] = useState<string[]>([]);
@@ -104,6 +105,10 @@ export default function JobSearch({ busy, onRun }: JobSearchProps) {
         body: JSON.stringify({
           q: query,
           connectors: loadUserConnectors(),
+          companies: companies
+            .split(",")
+            .map((c) => c.trim())
+            .filter(Boolean),
         }),
       });
       const data = (await res.json()) as { jobs?: Job[]; errors?: string[] };
@@ -170,6 +175,13 @@ export default function JobSearch({ busy, onRun }: JobSearchProps) {
               placeholder="e.g. frontend engineer react"
             />
           </Field>
+          <Field label="Track companies (ATS)" className="min-w-0 flex-1">
+            <TextInput
+              value={companies}
+              onChange={setCompanies}
+              placeholder="stripe, openai, notion"
+            />
+          </Field>
           <Field label="Type">
             <select
               value={jobType}
@@ -201,7 +213,8 @@ export default function JobSearch({ busy, onRun }: JobSearchProps) {
           </Button>
         </div>
         <p className="mt-2 text-xs text-slate-400">
-          Aggregated from open job boards (Remotive, Arbeitnow). Found a job on
+          Aggregated from open job boards (Remotive, Arbeitnow). Track specific
+          companies by their ATS slug (Greenhouse, Lever, Ashby). Found a job on
           LinkedIn or elsewhere? Use “Paste a job” to run the agent on it.
         </p>
         {connectorsOpen && (
