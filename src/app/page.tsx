@@ -9,8 +9,10 @@ import Editor from "@/components/Editor";
 import JobSearch from "@/components/JobSearch";
 import OpportunityFeed from "@/components/OpportunityFeed";
 import ScholarshipSearch from "@/components/ScholarshipSearch";
-import Preview from "@/components/Preview";
+import Preview, { TEMPLATE_META } from "@/components/Preview";
+import { AdSlot, PremiumBadge, UpgradeModal } from "@/components/Premium";
 import { Button, Modal, TextArea } from "@/components/ui";
+import { usePlan } from "@/lib/plan";
 import { DEFAULT_PREFERENCES, type Preferences } from "@/lib/matcher";
 import { EMPTY_RESUME, SAMPLE_RESUME } from "@/lib/sample";
 import type {
@@ -48,7 +50,10 @@ export default function Home() {
   const [prefs, setPrefs] = useState<Preferences>(DEFAULT_PREFERENCES);
   const [seenIds, setSeenIds] = useState<string[]>([]);
   const [agentLog, setAgentLog] = useState<string[]>([]);
+  const [showUpgrade, setShowUpgrade] = useState(false);
+  const [showTemplates, setShowTemplates] = useState(false);
   const cycleRef = useRef<() => void>(() => {});
+  const { isPremium, upgrade } = usePlan();
 
   useEffect(() => {
     try {
@@ -127,7 +132,14 @@ export default function Home() {
     }
   }, []);
 
+  function requirePremium(): boolean {
+    if (isPremium) return true;
+    setShowUpgrade(true);
+    return false;
+  }
+
   async function runGenerate() {
+    if (!requirePremium()) return;
     setAiBusy("generate");
     try {
       const { resume: generated } = await callAi<{ resume: Resume }>({
@@ -145,6 +157,7 @@ export default function Home() {
   }
 
   async function runTailor() {
+    if (!requirePremium()) return;
     setAiBusy("tailor");
     try {
       const { resume: tailored } = await callAi<{ resume: Resume }>({
@@ -218,6 +231,7 @@ export default function Home() {
     items: Job[] | Scholarship[],
     kind: ApplicationKind = "job"
   ) {
+    if (!requirePremium()) return;
     setAiBusy("agent");
     setAiError(null);
     try {
@@ -265,43 +279,57 @@ export default function Home() {
 
   const aiDisabled = aiBusy !== null;
 
-  const tabs: { id: View; label: string; badge?: number }[] = [
-    { id: "chat", label: "AI Chat" },
-    { id: "builder", label: "Builder" },
-    { id: "jobs", label: "Jobs" },
-    { id: "scholarships", label: "Scholarships" },
-    { id: "feed", label: "Opportunities" },
-    { id: "applications", label: "Applications", badge: applications.length },
+  const tabs: { id: View; label: string; icon: string; badge?: number }[] = [
+    { id: "chat", label: "Companion", icon: "💬" },
+    { id: "builder", label: "Builder", icon: "📄" },
+    { id: "jobs", label: "Jobs", icon: "💼" },
+    { id: "scholarships", label: "Scholarships", icon: "🎓" },
+    { id: "feed", label: "Opportunities", icon: "📡" },
+    { id: "applications", label: "Applications", icon: "📨", badge: applications.length },
   ];
 
   return (
-    <div className="min-h-screen bg-slate-100">
-      <header className="no-print sticky top-0 z-40 border-b border-slate-200 bg-white/90 backdrop-blur">
+    <div className="min-h-screen bg-gradient-to-b from-slate-100 via-slate-50 to-slate-100">
+      <header className="no-print sticky top-0 z-40 border-b border-slate-200/80 bg-white/85 shadow-[0_1px_12px_rgba(15,23,42,0.04)] backdrop-blur-md">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-2 px-4 py-2.5">
-          <h1 className="mr-2 text-base font-bold text-slate-900">
-            Resume<span className="text-blue-600">AI</span> Builder
+          <h1 className="mr-2 bg-gradient-to-r from-blue-600 via-indigo-600 to-violet-600 bg-clip-text text-base font-extrabold tracking-tight text-transparent">
+            ResumeAI Builder
           </h1>
-          <nav className="flex rounded-lg bg-slate-100 p-0.5">
+          <nav className="flex rounded-xl bg-slate-100 p-1">
             {tabs.map((tab) => (
               <button
                 key={tab.id}
                 type="button"
                 onClick={() => setView(tab.id)}
-                className={`rounded-md px-3 py-1.5 text-sm font-medium transition ${
+                className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition ${
                   view === tab.id
-                    ? "bg-white text-slate-900 shadow-sm"
-                    : "text-slate-500 hover:text-slate-700"
+                    ? "bg-white text-slate-900 shadow-sm ring-1 ring-slate-200"
+                    : "text-slate-500 hover:text-slate-800"
                 }`}
               >
+                <span aria-hidden className="text-xs">{tab.icon}</span>
                 {tab.label}
                 {tab.badge ? (
-                  <span className="ml-1.5 rounded-full bg-blue-600 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                  <span className="ml-0.5 rounded-full bg-blue-600 px-1.5 py-0.5 text-[10px] font-bold text-white">
                     {tab.badge}
                   </span>
                 ) : null}
               </button>
             ))}
           </nav>
+          <div className="ml-auto flex items-center gap-2">
+            {isPremium ? (
+              <PremiumBadge label="Premium ✓" />
+            ) : (
+              <button
+                type="button"
+                onClick={() => setShowUpgrade(true)}
+                className="rounded-lg bg-gradient-to-r from-amber-400 to-orange-500 px-3 py-1.5 text-sm font-semibold text-white shadow-sm transition hover:brightness-105"
+              >
+                ✦ Go Premium
+              </button>
+            )}
+          </div>
           {view === "builder" && (
             <>
               <Button
@@ -310,7 +338,7 @@ export default function Home() {
                 disabled={aiDisabled}
                 title="Describe your background in rough notes and let AI draft a full resume"
               >
-                {aiBusy === "generate" ? <Spinner /> : "✨"} Generate from notes
+                {aiBusy === "generate" ? <Spinner /> : isPremium ? "✨" : "🔒"} Generate from notes
               </Button>
               <Button
                 variant="primary"
@@ -318,29 +346,23 @@ export default function Home() {
                 disabled={aiDisabled}
                 title="Paste a job description and let AI tailor your resume to it"
               >
-                {aiBusy === "tailor" ? <Spinner /> : "🎯"} Tailor to job
+                {aiBusy === "tailor" ? <Spinner /> : isPremium ? "🎯" : "🔒"} Tailor to job
               </Button>
             </>
           )}
           {view === "builder" && (
             <>
               <div className="mx-1 hidden h-6 w-px bg-slate-200 sm:block" />
-              <label className="flex items-center gap-1.5 text-sm text-slate-600">
-                Template
-                <select
-                  value={resume.template}
-                  onChange={(e) =>
-                    update((draft) => ({
-                      ...draft,
-                      template: e.target.value as TemplateId,
-                    }))
-                  }
-                  className="rounded-md border border-slate-300 bg-white px-2 py-1.5 text-sm"
-                >
-                  <option value="modern">Modern</option>
-                  <option value="classic">Classic</option>
-                </select>
-              </label>
+              <button
+                type="button"
+                onClick={() => setShowTemplates(true)}
+                className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-sm font-medium text-slate-700 transition hover:border-slate-400 hover:bg-slate-50"
+              >
+                🎨 Templates
+                <span className="rounded-full bg-slate-100 px-1.5 text-xs text-slate-500">
+                  {TEMPLATE_META.length}
+                </span>
+              </button>
               <label className="flex items-center gap-1.5 text-sm text-slate-600">
                 Accent
                 <input
@@ -399,10 +421,18 @@ export default function Home() {
         )}
       </header>
 
+      {!isPremium && (
+        <div className="mx-auto max-w-7xl px-4 pt-4">
+          <AdSlot compact />
+        </div>
+      )}
+
       <main className="mx-auto max-w-7xl px-4 py-6">
         {view === "chat" && (
           <Chat
             resume={resume}
+            locked={!isPremium}
+            onUpgrade={() => setShowUpgrade(true)}
             onApply={(next) =>
               setResume({ ...next, template: resume.template, accent: resume.accent })
             }
@@ -534,6 +564,56 @@ export default function Home() {
             </Button>
           </div>
         </Modal>
+      )}
+
+      {showTemplates && (
+        <Modal title="Choose a template" onClose={() => setShowTemplates(false)}>
+          <p className="mb-4 text-sm text-slate-600">
+            10 professional templates — switch anytime, your content stays.
+            Pair with the accent color for a personal touch.
+          </p>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+            {TEMPLATE_META.map((t) => {
+              const active = resume.template === t.id;
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => {
+                    update((draft) => ({ ...draft, template: t.id as TemplateId }));
+                    setShowTemplates(false);
+                  }}
+                  className={`group rounded-xl border p-2 text-left transition ${
+                    active
+                      ? "border-blue-500 ring-2 ring-blue-200"
+                      : "border-slate-200 hover:border-slate-400"
+                  }`}
+                >
+                  <div className="mb-2 aspect-[3/4] w-full rounded-md border border-slate-100 bg-white p-1.5 shadow-sm">
+                    <div className="h-1.5 w-3/4 rounded-sm bg-slate-800" />
+                    <div className="mt-1 h-1 w-1/2 rounded-sm" style={{ backgroundColor: resume.accent }} />
+                    <div className="mt-2 space-y-1">
+                      <div className="h-0.5 w-full rounded-sm bg-slate-200" />
+                      <div className="h-0.5 w-5/6 rounded-sm bg-slate-200" />
+                      <div className="h-0.5 w-4/6 rounded-sm bg-slate-200" />
+                      <div className="h-0.5 w-full rounded-sm bg-slate-200" />
+                      <div className="h-0.5 w-3/6 rounded-sm bg-slate-200" />
+                    </div>
+                  </div>
+                  <p className="text-xs font-semibold text-slate-900">{t.name}</p>
+                  <p className="text-[10px] leading-tight text-slate-500">{t.hint}</p>
+                  {active && (
+                    <p className="mt-0.5 text-[10px] font-bold text-blue-600">✓ Active</p>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </Modal>
+      )}
+
+      {showUpgrade && (
+        <UpgradeModal onClose={() => setShowUpgrade(false)} onUpgrade={upgrade} />
       )}
 
       {modal === "tailor" && (
