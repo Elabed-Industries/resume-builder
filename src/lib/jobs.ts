@@ -243,6 +243,8 @@ async function fetchEmployerPostings(q: string): Promise<Job[]> {
     description: p.description,
     postedAt: p.createdAt.slice(0, 10),
     tags: [p.kind, p.location || ""].filter(Boolean).slice(0, 8),
+    postingId: p.id,
+    contactEmail: p.employerEmail,
   }));
   return jobs.filter((job) => matchesQuery(job, q));
 }

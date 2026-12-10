@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { Button, Field, TextArea, TextInput } from "@/components/ui";
-import type { EmployerPosting } from "@/lib/store";
+import type { EmployerPosting, SubmissionRecord } from "@/lib/store";
 
 type Mode = "loading" | "guest" | "employer";
 
@@ -21,6 +21,8 @@ export default function EmployerPage() {
   const [authBusy, setAuthBusy] = useState(false);
 
   const [postings, setPostings] = useState<EmployerPosting[]>([]);
+  const [submissions, setSubmissions] = useState<SubmissionRecord[]>([]);
+  const [openSubmission, setOpenSubmission] = useState<SubmissionRecord | null>(null);
   const [jobForm, setJobForm] = useState({
     title: "",
     location: "",
@@ -35,6 +37,11 @@ export default function EmployerPage() {
     if (res.ok) {
       const data = (await res.json()) as { postings?: EmployerPosting[] };
       setPostings(data.postings ?? []);
+    }
+    const subs = await fetch("/api/employer/applications");
+    if (subs.ok) {
+      const data = (await subs.json()) as { submissions?: SubmissionRecord[] };
+      setSubmissions(data.submissions ?? []);
     }
   }, []);
 
@@ -292,6 +299,94 @@ export default function EmployerPage() {
                   </div>
                 ))}
               </div>
+            </div>
+
+            <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+              <h2 className="mb-3 text-sm font-bold uppercase tracking-wide text-slate-800">
+                Applications received ({submissions.length})
+              </h2>
+              {submissions.length === 0 && (
+                <p className="text-sm text-slate-400">
+                  No applications yet. When a candidate confirms an opportunity
+                  and the applier agent submits their package, it lands here.
+                </p>
+              )}
+              <div className="space-y-2">
+                {submissions.map((s) => (
+                  <div
+                    key={s.id}
+                    className="rounded-lg border border-slate-200 p-3"
+                  >
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="font-medium text-slate-900">
+                        {s.candidateName}
+                      </p>
+                      <span className="text-sm text-slate-500">
+                        for {s.title}
+                      </span>
+                      <span className="ml-auto text-xs text-slate-400">
+                        {new Date(s.createdAt).toLocaleString()}
+                      </span>
+                    </div>
+                    <p className="mt-0.5 text-xs text-slate-500">
+                      {s.candidateEmail || "no email provided"}
+                    </p>
+                    <Button onClick={() => setOpenSubmission(s)}>
+                      View application
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {openSubmission && (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
+            onClick={() => setOpenSubmission(null)}
+          >
+            <div
+              className="max-h-[85vh] w-full max-w-2xl overflow-y-auto rounded-xl bg-white p-6 shadow-2xl"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="mb-4 flex items-center justify-between">
+                <h2 className="text-lg font-semibold text-slate-900">
+                  {openSubmission.candidateName} — {openSubmission.title}
+                </h2>
+                <Button variant="ghost" onClick={() => setOpenSubmission(null)}>
+                  ✕
+                </Button>
+              </div>
+              <section className="mb-4">
+                <h3 className="mb-1.5 text-sm font-bold uppercase tracking-wide text-slate-800">
+                  Contact
+                </h3>
+                <p className="rounded-lg bg-slate-50 p-3 text-sm text-slate-700">
+                  {openSubmission.candidateEmail || "—"}
+                </p>
+              </section>
+              <section className="mb-4">
+                <h3 className="mb-1.5 text-sm font-bold uppercase tracking-wide text-slate-800">
+                  Application answers
+                </h3>
+                <dl className="divide-y divide-slate-100 rounded-lg bg-slate-50 px-3 text-sm">
+                  {openSubmission.answers.map((a) => (
+                    <div key={a.question} className="flex gap-3 py-1.5">
+                      <dt className="w-44 shrink-0 text-slate-500">{a.question}</dt>
+                      <dd className="text-slate-800">{a.answer}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </section>
+              <section>
+                <h3 className="mb-1.5 text-sm font-bold uppercase tracking-wide text-slate-800">
+                  {openSubmission.kind === "scholarship" ? "Motivation letter" : "Cover letter"}
+                </h3>
+                <div className="whitespace-pre-wrap rounded-lg bg-slate-50 p-3 text-sm leading-relaxed text-slate-700">
+                  {openSubmission.coverLetter}
+                </div>
+              </section>
             </div>
           </div>
         )}

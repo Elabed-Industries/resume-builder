@@ -128,5 +128,7 @@ export async function buildApplication(
     resume: tailored,
     coverLetter: parsed.coverLetter.trim(),
     createdAt: new Date().toISOString(),
+    postingId: job.postingId,
+    contactEmail: job.contactEmail,
   };
 }

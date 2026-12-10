@@ -50,8 +50,14 @@ A resume/CV builder with a live A4 preview and AI assistance powered by the
 - **Agentic application packages** — select up to 5 jobs and the agent
   generates, for each one: a tailored resume, a cover letter, a match score,
   and the keywords worth emphasizing. Everything is saved in an applications
-  tracker with a link to the original posting for one-click human submission.
-  It prepares applications; it never submits anything on your behalf.
+  tracker.
+- **Applier agent (human-in-the-loop)** — when you confirm a package (you
+  reviewed it, the opportunity suits your profile, and the facts are
+  accurate), the applier agent submits it for you. Postings published by
+  employers on the platform are delivered straight to their dashboard;
+  external postings get a ready-to-send email draft plus auto-filled answers
+  for every standard application form question (experience, skills, fit,
+  availability). Employers see every incoming candidate in their portal.
 - **PDF export** — uses the browser print dialog (`Download PDF` button) with
   dedicated print styles; no server dependency.
 - **Autosave** — the resume and application packages are stored in
@@ -113,6 +119,8 @@ src/
     api/scholarships/route.ts # scholarship search (4 open portals, no keys)
     employer/page.tsx  # employer portal: login, signup, publish postings
     api/agent/route.ts # agentic pipeline: tailored resume + cover letter + match per job
+    api/apply/route.ts # applier agent: confirmation gate → submission to employer or email pack
+    api/employer/applications/route.ts # employer view of received applications
     api/watch/route.ts # auto-pilot cycle: search → free pre-filter → AI on top matches
     page.tsx           # tabs (builder / jobs / applications), autopilot loop, autosave, PDF export
   components/
@@ -125,6 +133,7 @@ src/
     Applications.tsx   # application package tracker
     ui.tsx             # small form primitives
   lib/
+    apply.ts           # form answers auto-fill + email draft builder
     auth.ts            # password hashing + signed session cookies
     store.ts           # local JSON data store (employers, postings)
     jobs.ts            # job board fetchers + normalization + dedupe

@@ -62,6 +62,8 @@ export interface Job {
   description: string;
   postedAt: string;
   tags: string[];
+  postingId?: string;
+  contactEmail?: string;
 }
 
 export interface Scholarship {
@@ -94,6 +96,47 @@ export interface Application {
   documents?: string[];
   createdAt: string;
   failed?: boolean;
+  postingId?: string;
+  contactEmail?: string;
+  applied?: boolean;
+  appliedAt?: string;
+}
+
+export interface FormAnswer {
+  question: string;
+  answer: string;
+}
+
+export interface Submission {
+  id: string;
+  applicationId: string;
+  postingId: string;
+  employerEmail: string;
+  kind: ApplicationKind;
+  title: string;
+  company: string;
+  candidateName: string;
+  candidateEmail: string;
+  coverLetter: string;
+  answers: FormAnswer[];
+  createdAt: string;
+}
+
+export interface ApplyRequestBody {
+  application: Application;
+  confirmations: {
+    reviewed: boolean;
+    suitable: boolean;
+    accurate: boolean;
+  };
+}
+
+export interface ApplyResponse {
+  mode: "platform" | "external";
+  submissionId?: string;
+  answers: FormAnswer[];
+  email: { to?: string; subject: string; body: string };
+  mailto?: string;
 }
 
 export interface AiRequestBody {

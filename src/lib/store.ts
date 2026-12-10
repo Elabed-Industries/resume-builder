@@ -1,5 +1,6 @@
 import { mkdir, readFile, writeFile } from "fs/promises";
 import path from "path";
+import type { FormAnswer } from "@/lib/types";
 
 export interface Employer {
   email: string;
@@ -71,6 +72,36 @@ export async function addPosting(posting: EmployerPosting): Promise<void> {
   const postings = await listPostings();
   postings.push(posting);
   await writeJson("postings.json", postings);
+}
+
+export interface SubmissionRecord {
+  id: string;
+  applicationId: string;
+  postingId: string;
+  employerEmail: string;
+  kind: "job" | "internship" | "scholarship";
+  title: string;
+  company: string;
+  candidateName: string;
+  candidateEmail: string;
+  coverLetter: string;
+  answers: FormAnswer[];
+  createdAt: string;
+}
+
+export async function saveSubmission(
+  submission: SubmissionRecord
+): Promise<void> {
+  const submissions = await readJson<SubmissionRecord[]>("submissions.json", []);
+  submissions.push(submission);
+  await writeJson("submissions.json", submissions);
+}
+
+export async function listSubmissions(
+  employerEmail: string
+): Promise<SubmissionRecord[]> {
+  const submissions = await readJson<SubmissionRecord[]>("submissions.json", []);
+  return submissions.filter((s) => s.employerEmail === employerEmail.toLowerCase());
 }
 
 export async function deletePosting(

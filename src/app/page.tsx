@@ -453,6 +453,15 @@ export default function Home() {
                 setApplications((prev) => prev.filter((a) => a.id !== id))
               }
               onLoadIntoBuilder={loadIntoBuilder}
+              onApplied={(id) =>
+                setApplications((prev) =>
+                  prev.map((a) =>
+                    a.id === id
+                      ? { ...a, applied: true, appliedAt: new Date().toISOString() }
+                      : a
+                  )
+                )
+              }
             />
           </div>
         )}
